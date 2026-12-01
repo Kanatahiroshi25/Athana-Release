@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'app_state.dart';
 import 'design.dart';
 import 'native.dart';
+import 'fa.dart';
 
 /// Where new versions are published: the Releases page of this GitHub project.
 const String kRepo = 'Kanatahiroshi25/Athana-Release';
@@ -102,7 +103,7 @@ Future<void> maybeAskSupport(BuildContext context, AppState s, {bool ask = true}
   await showDialog<void>(
     context: context,
     builder: (BuildContext d) => AlertDialog(
-      icon: Icon(Icons.favorite_rounded, color: lighter(accent)),
+      icon: FaIcon(Fa.favorite_rounded, color: lighter(accent)),
       title: const Text('Enjoying Athana?'),
       content: Text(
         'Athana is free, has no ads and no tracking, and is made by one person. If it has been useful to you, a small tip helps me keep building it.\n\nIt is never required, nothing is locked, and you will not be asked often.',

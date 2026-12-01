@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../design.dart';
 import '../widgets.dart';
+import '../fa.dart';
 
 /// The "Mixer" tab of the Sound screen: Balance, Stereo Expand, Tempo, Mono and Volume knobs.
 /// Drag a knob up or to the right to turn it up. Double-tap a knob to put it back in the middle.
@@ -52,9 +53,9 @@ class MixerPanel extends StatelessWidget {
             ),
           ),
           Column(mainAxisSize: MainAxisSize.min, children: [
-            _StepBtn(icon: Icons.add_rounded, onTap: () { tapFeedback(s); s.setSpeed((((speed + 0.05) * 100).round() / 100.0).clamp(0.5, 2.0).toDouble()); }),
+            _StepBtn(icon: Fa.add_rounded, onTap: () { tapFeedback(s); s.setSpeed((((speed + 0.05) * 100).round() / 100.0).clamp(0.5, 2.0).toDouble()); }),
             const SizedBox(height: 10),
-            _StepBtn(icon: Icons.remove_rounded, onTap: () { tapFeedback(s); s.setSpeed((((speed - 0.05) * 100).round() / 100.0).clamp(0.5, 2.0).toDouble()); }),
+            _StepBtn(icon: Fa.remove_rounded, onTap: () { tapFeedback(s); s.setSpeed((((speed - 0.05) * 100).round() / 100.0).clamp(0.5, 2.0).toDouble()); }),
           ]),
         ]),
         Align(
@@ -163,7 +164,7 @@ class _Tag extends StatelessWidget {
 }
 
 class _StepBtn extends StatelessWidget {
-  final IconData icon;
+  final FaIconData icon;
   final VoidCallback onTap;
   const _StepBtn({required this.icon, required this.onTap});
 
@@ -175,7 +176,7 @@ class _StepBtn extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: onTap,
-        child: SizedBox(width: 50, height: 40, child: Icon(icon, size: 20, color: Colors.white.withAlpha(190))),
+        child: SizedBox(width: 50, height: 40, child: FaIcon(icon, size: 20, color: Colors.white.withAlpha(190))),
       ),
     );
   }

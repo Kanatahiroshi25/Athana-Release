@@ -10,6 +10,7 @@ import '../design.dart';
 import '../models.dart';
 import '../native.dart';
 import '../widgets.dart';
+import '../fa.dart';
 
 /// "Analyse song": a spectrogram, a check for fake hi-res, real bit depth, loudness, peak, clipping and dynamic range.
 /// The same measurements as the web version's Analyze tab.
@@ -150,7 +151,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 6, 16, 2),
                   child: Row(children: [
-                    IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).maybePop()),
+                    IconButton(icon: const FaIcon(Fa.arrow_back_rounded), onPressed: () => Navigator.of(context).maybePop()),
                     const SizedBox(width: 4),
                     const Expanded(child: Text('Analyse song', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5))),
                   ]),
@@ -160,7 +161,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                   child: Cta(
                     label: _running ? 'Analysing…' : (res == null ? 'Analyse current song' : 'Analyse again'),
-                    icon: Icons.graphic_eq_rounded,
+                    icon: Fa.graphic_eq_rounded,
                     accent: accent,
                     onTap: (_running || t == null) ? null : _run,
                   ),
@@ -271,7 +272,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(color: c.withAlpha(28), borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withAlpha(90))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(ok ? Icons.check_circle_rounded : Icons.warning_amber_rounded, color: c, size: 22),
+          FaIcon(ok ? Fa.check_circle_rounded : Fa.warning_amber_rounded, color: c, size: 22),
           const SizedBox(width: 10),
           Expanded(child: Text(msg, style: const TextStyle(fontWeight: FontWeight.w700, height: 1.3))),
         ]),

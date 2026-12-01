@@ -2,6 +2,18 @@
 
 The newest version is first. The changelog for the web app is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2.2.0
+
+**Google Drive, truly streamed, and edits that stay in the file**
+
+- **Drive streaming:** sign in with Google (Settings → Music library → Google Drive streaming) and Drive songs stream straight from your Drive instead of downloading first. They start in seconds, seeking jumps instantly, and a song keeps playing even when Android has forgotten its permission. Folders shared from another account stream too.
+- **Your Drive library fills itself in:** opening Athana quietly reads the tags and covers of your Drive songs in the background, so All Songs shows real titles and artwork without playing each song first.
+- **Refresh library finds new Drive songs:** upload a song to Drive, tap Refresh, and it appears. Linked folders are re-read as before.
+- **Edit Song writes into the file itself:** title, artist, album, album artist, genre, year, composer and cover are saved into the music file (FLAC, MP3, AIFF, WAV, M4A, OGG), so the change shows in every app, like Musicolet. Folders linked before this version ask to be linked once more, so Android grants write access.
+- **More lyrics, better romaji:** QQ Music joins LRCLIB and NetEase as a lyrics source, and a search gathers results from every source instead of stopping at the first. When NetEase or QQ provide their own romaji, Athana uses it instead of guessing readings from the kanji. Uma Musume songs that only exist on the Umamusume Wiki are found again.
+- **Interface:** long song titles scroll gently on the song that is playing, the navigation bar and mini player line up on every tab, and the Google Drive sign-in sits at the top of Music library settings where it is easy to find.
+- **A new app icon:** a white note over a dark vinyl disc, in black and silver.
+
 ## 2.1.2
 
 **Athana's own audio engine, and lyrics that stay with you**

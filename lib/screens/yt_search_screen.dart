@@ -20,6 +20,8 @@ import '../services/yt_playlists.dart';
 import '../native.dart';
 import '../romanize.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../fa.dart';
+import 'now_playing_screen.dart' show OrbitStage, GalaxyBackdrop;
 
 String _fmtTime(Duration d) {
   final h = d.inHours;
@@ -108,6 +110,59 @@ String _ytNorm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+',
 /// Which language each lyric text was translated into, so a changed language in Settings starts fresh.
 final Expando<String> _trLangOf = Expando<String>('athana_yt_tr_lang');
 
+/// Progress bar with the times. It seeks when the finger lifts, so a streamed song is not asked for every pixel.
+class _YtSeek extends StatefulWidget {
+  final AudioPlayer player;
+  final Color accent;
+  const _YtSeek({required this.player, required this.accent});
+  @override
+  State<_YtSeek> createState() => _YtSeekState();
+}
+
+class _YtSeekState extends State<_YtSeek> {
+  double? _drag;
+
+  static String _t(int ms) {
+    final s = (ms / 1000).floor();
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<Duration>(
+      stream: widget.player.positionStream,
+      builder: (BuildContext c, AsyncSnapshot<Duration> snap) {
+        final dur = widget.player.duration?.inMilliseconds ?? 0;
+        final pos = (snap.data ?? widget.player.position).inMilliseconds;
+        final max = dur > 0 ? dur.toDouble() : 1.0;
+        final value = math.min(_drag ?? pos.toDouble(), max).toDouble();
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(trackHeight: 4, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6), overlayShape: const RoundSliderOverlayShape(overlayRadius: 14), activeTrackColor: lighter(widget.accent), inactiveTrackColor: Colors.white.withAlpha(40), thumbColor: Colors.white),
+            child: Slider(
+              value: value,
+              min: 0,
+              max: max,
+              onChanged: dur > 0 ? (double v) => setState(() => _drag = v) : null,
+              onChangeEnd: (double v) {
+                widget.player.seek(Duration(milliseconds: v.round()));
+                setState(() => _drag = null);
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text(_t(value.round()), style: TextStyle(fontSize: 12, color: Colors.white.withAlpha(150))),
+              Text(_t(dur), style: TextStyle(fontSize: 12, color: Colors.white.withAlpha(150))),
+            ]),
+          ),
+        ]);
+      },
+    );
+  }
+}
+
 class _YtCover extends StatelessWidget {
   final YtTrack track;
   final double size;
@@ -132,7 +187,7 @@ class _YtCover extends StatelessWidget {
         height: size,
         child: img(
           _coverUrl(track),
-              () => img(fallback, () => Container(color: Colors.white.withAlpha(20), child: Icon(Icons.music_note_rounded, color: Colors.white.withAlpha(120)))),
+              () => img(fallback, () => Container(color: Colors.white.withAlpha(20), child: FaIcon(Fa.music_note_rounded, color: Colors.white.withAlpha(120)))),
         ),
       ),
     );
@@ -166,7 +221,7 @@ class _PlayButton extends StatelessWidget {
           child: Center(
             child: busy
                 ? SizedBox(width: size * 0.42, height: size * 0.42, child: const CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF0B0B10)))
-                : Icon(on ? Icons.pause_rounded : Icons.play_arrow_rounded, size: size * 0.56, color: const Color(0xFF0B0B10)),
+                : FaIcon(on ? Fa.pause_rounded : Fa.play_arrow_rounded, size: size * 0.56, color: const Color(0xFF0B0B10)),
           ),
         ),
       ),
@@ -236,7 +291,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
         return AlertDialog(
           backgroundColor: const Color(0xFF181520),
           title: const Row(children: [
-            Icon(Icons.signal_cellular_alt, color: Colors.orange),
+            FaIcon(Fa.signal_cellular_alt, color: Colors.orange),
             SizedBox(width: 8),
             Text('Mobile Data', style: TextStyle(color: Colors.white)),
           ]),
@@ -333,7 +388,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
   }
 
   Widget _modeBar() {
-    Widget item(int m, IconData icon, String label) {
+    Widget item(int m, FaIconData icon, String label) {
       final on = _mode == m;
       return Expanded(
         child: GestureDetector(
@@ -347,7 +402,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
               gradient: on ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [lighter(_accent), _accent]) : null,
             ),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(icon, size: 16, color: on ? const Color(0xFF0B0B10) : Colors.white.withAlpha(150)),
+              FaIcon(icon, size: 16, color: on ? const Color(0xFF0B0B10) : Colors.white.withAlpha(150)),
               const SizedBox(width: 4),
               Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: on ? const Color(0xFF0B0B10) : Colors.white.withAlpha(170))),
             ]),
@@ -362,9 +417,9 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(color: Colors.white.withAlpha(14), borderRadius: BorderRadius.circular(999), border: Border.all(color: Colors.white.withAlpha(22))),
         child: Row(children: [
-          item(0, Icons.music_note_rounded, 'Songs'),
-          item(1, Icons.smart_display_rounded, 'Videos'),
-          item(2, Icons.queue_music_rounded, 'Lists'),
+          item(0, Fa.music_note_rounded, 'Songs'),
+          item(1, Fa.smart_display_rounded, 'Videos'),
+          item(2, Fa.queue_music_rounded, 'Lists'),
         ]),
       ),
     );
@@ -375,11 +430,11 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
       padding: const EdgeInsets.fromLTRB(8, 4, 16, 0),
       child: Row(children: [
         if (_mode == 2 && _openList != null)
-          IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => setState(() => _openList = null))
+          IconButton(icon: const FaIcon(Fa.arrow_back_rounded), onPressed: () => setState(() => _openList = null))
         else if (widget.embedded)
           const SizedBox(width: 12)
         else
-          IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).pop()),
+          IconButton(icon: const FaIcon(Fa.arrow_back_rounded), onPressed: () => Navigator.of(context).pop()),
         const SizedBox(width: 2),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -391,7 +446,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
           width: 40,
           height: 40,
           decoration: BoxDecoration(color: const Color(0xFFFF5252).withAlpha(50), borderRadius: BorderRadius.circular(13), border: Border.all(color: const Color(0xFFFF5252).withAlpha(80))),
-          child: const Icon(Icons.smart_display_rounded, color: Color(0xFFFF5252), size: 22),
+          child: const FaIcon(Fa.smart_display_rounded, color: Color(0xFFFF5252), size: 22),
         ),
       ]),
     );
@@ -411,11 +466,11 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
           decoration: InputDecoration(
             hintText: _mode == 0 ? 'Songs, artists, albums' : 'Search videos',
             hintStyle: TextStyle(color: Colors.white.withAlpha(100)),
-            prefixIcon: Icon(Icons.search_rounded, color: Colors.white.withAlpha(140)),
+            prefixIcon: FaIcon(Fa.search_rounded, color: Colors.white.withAlpha(140)),
             suffixIcon: _controller.text.isEmpty
                 ? null
                 : IconButton(
-              icon: const Icon(Icons.close_rounded),
+              icon: const FaIcon(Fa.close_rounded),
               onPressed: () {
                 _controller.clear();
                 setState(() {});
@@ -456,7 +511,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
         for (var i = 0; i < (recs.length > 6 ? 6 : recs.length); i++)
           _row(recs[i]),
       ] else ...[
-        Icon(Icons.queue_music_rounded, size: 54, color: _accent.withAlpha(200)),
+        FaIcon(Fa.queue_music_rounded, size: 54, color: _accent.withAlpha(200)),
         const SizedBox(height: 14),
         const Text('What do you want to hear?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
@@ -527,7 +582,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
                 if (opening)
                   SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: _accent))
                 else if (isPlaying)
-                  Icon(Icons.graphic_eq_rounded, color: lighter(_accent))
+                  FaIcon(Fa.graphic_eq_rounded, color: lighter(_accent))
                 else
                   Text(_fmtTime(t.duration), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white.withAlpha(120))),
 
@@ -538,7 +593,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
                     return IconButton(
                       tooltip: 'Add to a playlist',
                       visualDensity: VisualDensity.compact,
-                      icon: Icon(inAny ? Icons.playlist_add_check_rounded : Icons.playlist_add_rounded, color: inAny ? lighter(_accent) : Colors.white.withAlpha(170)),
+                      icon: FaIcon(inAny ? Fa.playlist_add_check_rounded : Fa.playlist_add_rounded, color: inAny ? lighter(_accent) : Colors.white.withAlpha(170)),
                       onPressed: () => showAddToPlaylist(context, t, _accent),
                     );
                   },
@@ -595,7 +650,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
                       width: 44,
                       height: 44,
                       decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [lighter(_accent), _accent])),
-                      child: const Icon(Icons.add_rounded, color: Color(0xFF0B0B10)),
+                      child: const FaIcon(Fa.add_rounded, color: Color(0xFF0B0B10)),
                     ),
                     const SizedBox(width: 14),
                     const Text('New playlist', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
@@ -609,7 +664,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 30, 8, 0),
               child: Column(children: [
-                Icon(Icons.queue_music_rounded, size: 50, color: Colors.white.withAlpha(90)),
+                FaIcon(Fa.queue_music_rounded, size: 50, color: Colors.white.withAlpha(90)),
                 const SizedBox(height: 12),
                 const Text('No playlists yet', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
@@ -630,7 +685,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
                       padding: const EdgeInsets.all(10),
                       child: Row(children: [
                         p.tracks.isEmpty
-                            ? Container(width: 56, height: 56, decoration: BoxDecoration(color: Colors.white.withAlpha(16), borderRadius: BorderRadius.circular(12)), child: Icon(Icons.queue_music_rounded, color: Colors.white.withAlpha(120)))
+                            ? Container(width: 56, height: 56, decoration: BoxDecoration(color: Colors.white.withAlpha(16), borderRadius: BorderRadius.circular(12)), child: FaIcon(Fa.queue_music_rounded, color: Colors.white.withAlpha(120)))
                             : _YtCover(track: p.tracks.first, size: 56),
                         const SizedBox(width: 12),
                         Expanded(
@@ -640,7 +695,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
                             Text('${p.tracks.length} ${p.tracks.length == 1 ? 'song' : 'songs'}', style: TextStyle(fontSize: 12.5, color: Colors.white.withAlpha(130))),
                           ]),
                         ),
-                        Icon(Icons.chevron_right_rounded, color: Colors.white.withAlpha(130)),
+                        FaIcon(Fa.chevron_right_rounded, color: Colors.white.withAlpha(130)),
                       ]),
                     ),
                   ),
@@ -653,7 +708,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
   }
 
   Widget _playlistDetail(YtPlaylist p) {
-    Widget action(IconData icon, String label, bool primary, VoidCallback? onTap) {
+    Widget action(FaIconData icon, String label, bool primary, VoidCallback? onTap) {
       final radius = BorderRadius.circular(999);
       return Expanded(
         child: Material(
@@ -671,7 +726,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Icon(icon, size: 19, color: primary ? const Color(0xFF0B0B10) : Colors.white.withAlpha(220)),
+                  FaIcon(icon, size: 19, color: primary ? const Color(0xFF0B0B10) : Colors.white.withAlpha(220)),
                   const SizedBox(width: 8),
                   Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: primary ? const Color(0xFF0B0B10) : Colors.white)),
                 ]),
@@ -693,7 +748,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
           ]),
         ),
         PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert_rounded),
+          icon: const FaIcon(Fa.more_vert_rounded),
           onSelected: (String v) async {
             if (v == 'rename') {
               final name = await _askName(context, 'Rename playlist', p.name);
@@ -724,16 +779,16 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
       ]),
       const SizedBox(height: 12),
       Row(children: [
-        action(Icons.play_arrow_rounded, 'Play', true, has ? () => _playList(p.tracks, 0) : null),
+        action(Fa.play_arrow_rounded, 'Play', true, has ? () => _playList(p.tracks, 0) : null),
         const SizedBox(width: 10),
-        action(Icons.shuffle_rounded, 'Shuffle', false, has ? () => _playList(p.tracks, 0, shuffle: true) : null),
+        action(Fa.shuffle_rounded, 'Shuffle', false, has ? () => _playList(p.tracks, 0, shuffle: true) : null),
       ]),
       const SizedBox(height: 10),
       if (!has)
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 30, 8, 0),
           child: Column(children: [
-            Icon(Icons.library_music_outlined, size: 46, color: Colors.white.withAlpha(90)),
+            FaIcon(Fa.library_music_outlined, size: 46, color: Colors.white.withAlpha(90)),
             const SizedBox(height: 12),
             const Text('This playlist is empty', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             const SizedBox(height: 6),
@@ -773,14 +828,14 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
                       if (opening)
                         Padding(padding: const EdgeInsets.all(8), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: _accent)))
                       else if (isPlaying)
-                        Padding(padding: const EdgeInsets.all(8), child: Icon(Icons.graphic_eq_rounded, color: lighter(_accent)))
+                        Padding(padding: const EdgeInsets.all(8), child: FaIcon(Fa.graphic_eq_rounded, color: lighter(_accent)))
                       else
                         Text(_fmtTime(t.duration), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white.withAlpha(120))),
 
                       IconButton(
                         tooltip: 'Remove from this playlist',
                         visualDensity: VisualDensity.compact,
-                        icon: Icon(Icons.close_rounded, size: 20, color: Colors.white.withAlpha(150)),
+                        icon: FaIcon(Fa.close_rounded, size: 20, color: Colors.white.withAlpha(150)),
                         onPressed: () => YtPlaylists.shared.remove(p.id, t.id),
                       ),
                     ]),
@@ -798,7 +853,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
     if (!_searched && _results.isEmpty) return _empty();
     if (_results.isEmpty) {
       return ListView(padding: const EdgeInsets.fromLTRB(22, 40, 22, 24), children: [
-        Icon(Icons.search_off_rounded, size: 48, color: Colors.white.withAlpha(110)),
+        FaIcon(Fa.search_off_rounded, size: 48, color: Colors.white.withAlpha(110)),
         const SizedBox(height: 12),
         const Text('Nothing found', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
@@ -895,7 +950,7 @@ class _YtSearchScreenState extends State<YtSearchScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 6, 20, 2),
           child: Row(children: [
-            const Icon(Icons.error_outline_rounded, size: 16, color: Color(0xFFFF8A80)),
+            const FaIcon(Fa.error_outline_rounded, size: 16, color: Color(0xFFFF8A80)),
             const SizedBox(width: 8),
             Expanded(child: Text(_error!, style: const TextStyle(color: Color(0xFFFF8A80), fontSize: 12.5))),
           ]),
@@ -963,7 +1018,7 @@ Future<void> showAddToPlaylist(BuildContext context, YtTrack t, Color accent) as
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [lighter(accent), accent])),
-                child: const Icon(Icons.add_rounded, color: Color(0xFF0B0B10)),
+                child: const FaIcon(Fa.add_rounded, color: Color(0xFF0B0B10)),
               ),
               title: const Text('New playlist', style: TextStyle(fontWeight: FontWeight.w700)),
               onTap: () async {
@@ -978,11 +1033,11 @@ Future<void> showAddToPlaylist(BuildContext context, YtTrack t, Color accent) as
                 for (final p in pl.lists)
                   ListTile(
                     leading: p.tracks.isEmpty
-                        ? Container(width: 40, height: 40, decoration: BoxDecoration(color: Colors.white.withAlpha(16), borderRadius: BorderRadius.circular(10)), child: Icon(Icons.queue_music_rounded, size: 20, color: Colors.white.withAlpha(130)))
+                        ? Container(width: 40, height: 40, decoration: BoxDecoration(color: Colors.white.withAlpha(16), borderRadius: BorderRadius.circular(10)), child: FaIcon(Fa.queue_music_rounded, size: 20, color: Colors.white.withAlpha(130)))
                         : _YtCover(track: p.tracks.first, size: 40, radius: 10),
                     title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text('${p.tracks.length} ${p.tracks.length == 1 ? 'song' : 'songs'}'),
-                    trailing: Icon(pl.contains(p.id, t.id) ? Icons.check_circle_rounded : Icons.circle_outlined, color: pl.contains(p.id, t.id) ? lighter(accent) : Colors.white.withAlpha(120)),
+                    trailing: FaIcon(pl.contains(p.id, t.id) ? Fa.check_circle_rounded : Fa.circle_outlined, color: pl.contains(p.id, t.id) ? lighter(accent) : Colors.white.withAlpha(120)),
                     onTap: () => pl.toggle(p.id, t),
                   ),
               ]),
@@ -1024,6 +1079,8 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
   String _lyrState = 'loading';
   bool _lyrOpen = false;
   bool _lyrBusy = false;
+  final ValueNotifier<int> _rev = ValueNotifier<int>(0); // ticks on every change, so the full-screen lyrics page stays up to date
+  int _fullGen = 0;
   String _lyrLrc = '';
   double? _drag;
   bool _repeat = false;
@@ -1047,10 +1104,17 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
   }
 
   @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _rev.value++;
+  }
+
+  @override
   void dispose() {
     widget.player.now.removeListener(_onTrack);
     _sub?.cancel();
     _c.dispose();
+    _rev.dispose();
     super.dispose();
   }
 
@@ -1279,6 +1343,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
       decoration: glass(radius: 28),
       clipBehavior: Clip.antiAlias,
       child: _YtLyrics(
+        key: ValueKey<int>(_fullGen),
         state: _lyrState,
         data: _lyr,
         player: _p,
@@ -1288,7 +1353,112 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
         onChoose: _lyrChoose,
         onOwn: _lyrOwn,
         onCustom: _lyrCustom, // 👈 ADDED
+        onFull: _openFullLyrics,
       ),
+    );
+  }
+
+  // ---------------------------------------------------------------- full-screen lyrics
+  Future<void> _openFullLyrics() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (BuildContext c) => ValueListenableBuilder<int>(
+        valueListenable: _rev,
+        builder: (BuildContext c2, int _, Widget? __) => _fullLyricsPage(c2),
+      ),
+    ));
+    // the small panel starts again, so it shows the translation switches that were set on the big page
+    if (mounted) setState(() => _fullGen++);
+  }
+
+  Widget _fullLyricsPage(BuildContext ctx) {
+    final t = _t;
+    final accent = widget.accent;
+    Widget art(double size) => ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: _netChain(_bigCovers(t), () => Container(color: Colors.white.withAlpha(20), child: FaIcon(Fa.music_note_rounded, color: Colors.white.withAlpha(110)))),
+      ),
+    );
+    return Scaffold(
+      backgroundColor: kBg,
+      body: Stack(children: [
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+              child: _netChain(_bigCovers(t), () => Container(color: kBg)),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black.withAlpha(140), accent.withAlpha(70), Colors.black.withAlpha(215)]),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 6, 16, 4),
+              child: Row(children: [
+                IconButton(icon: const FaIcon(Fa.keyboard_arrow_down_rounded, size: 30), tooltip: 'Close', onPressed: () => Navigator.of(ctx).pop()),
+                art(44),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: Colors.white.withAlpha(150))),
+                  ]),
+                ),
+              ]),
+            ),
+            Expanded(
+              child: _YtLyrics(
+                full: true,
+                state: _lyrState,
+                data: _lyr,
+                player: _p,
+                accent: accent,
+                busy: _lyrBusy,
+                onBest: _lyrBest,
+                onChoose: _lyrChoose,
+                onOwn: _lyrOwn,
+                onCustom: _lyrCustom,
+              ),
+            ),
+            Padding(padding: const EdgeInsets.fromLTRB(24, 6, 24, 0), child: _YtSeek(player: _p, accent: accent)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 18),
+              child: StreamBuilder<bool>(
+                stream: _p.playingStream,
+                initialData: _p.playing,
+                builder: (BuildContext c, AsyncSnapshot<bool> snap) {
+                  final on = snap.data ?? false;
+                  return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    IconButton(iconSize: 36, icon: const FaIcon(Fa.skip_previous_rounded), tooltip: 'Previous', onPressed: () => widget.player.previous()),
+                    const SizedBox(width: 18),
+                    Material(
+                      color: Colors.white,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => on ? widget.player.pause() : widget.player.resume(),
+                        child: SizedBox(width: 68, height: 68, child: FaIcon(on ? Fa.pause_rounded : Fa.play_arrow_rounded, size: 40, color: const Color(0xFF0B0B10))),
+                      ),
+                    ),
+                    const SizedBox(width: 18),
+                    IconButton(iconSize: 36, icon: const FaIcon(Fa.skip_next_rounded), tooltip: 'Next', onPressed: () => widget.player.next()),
+                  ]);
+                },
+              ),
+            ),
+          ]),
+        ),
+      ]),
     );
   }
 
@@ -1305,7 +1475,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(children: [
-          _YtRound(icon: Icons.keyboard_arrow_down_rounded, tooltip: 'Back', onTap: () => Navigator.of(context).pop()),
+          _YtRound(icon: Fa.keyboard_arrow_down_rounded, tooltip: 'Back', onTap: () => Navigator.of(context).pop()),
           const SizedBox(width: 12),
           Expanded(
             child: Row(children: [
@@ -1322,7 +1492,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: darkPill(),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.smart_display_rounded, size: 14, color: Color(0xFFFF5252)),
+              const FaIcon(Fa.smart_display_rounded, size: 14, color: Color(0xFFFF5252)),
               const SizedBox(width: 6),
               const Text('YouTube', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
             ]),
@@ -1350,7 +1520,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
             _bigCovers(t),
                 () => Container(
               decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1F1C2C), Color(0xFF928DAB)])),
-              child: Icon(Icons.music_note_rounded, size: 84, color: Colors.white.withAlpha(60)),
+              child: FaIcon(Fa.music_note_rounded, size: 84, color: Colors.white.withAlpha(60)),
             ),
           ),
         ),
@@ -1379,13 +1549,13 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
             ListenableBuilder(
               listenable: YtPlaylists.shared,
               builder: (BuildContext context, Widget? _) => _YtRound(
-                icon: YtPlaylists.shared.inAny(t.id) ? Icons.playlist_add_check_rounded : Icons.playlist_add_rounded,
+                icon: YtPlaylists.shared.inAny(t.id) ? Fa.playlist_add_check_rounded : Fa.playlist_add_rounded,
                 tooltip: 'Add to a playlist',
                 onTap: () => showAddToPlaylist(context, t, accent),
               ),
             ),
             const SizedBox(width: 8),
-            _YtRound(icon: Icons.link_rounded, tooltip: 'Copy link', onTap: _copyLink),
+            _YtRound(icon: Fa.link_rounded, tooltip: 'Copy link', onTap: _copyLink),
           ]),
         ),
       ]),
@@ -1403,18 +1573,18 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
         final speed = _p.speed;
         return Row(children: [
           _YtCtl(
-              icon: Icons.timer_rounded,
+              icon: Fa.timer_rounded,
               label: sleep > 0 ? '${sleep}m' : '',
               color: sleep > 0 ? on : off,
               onTap: _sleepSheet
           ),
           const SizedBox(width: 6),
-          _YtCtl(icon: Icons.speed_rounded, label: '$speed×', color: speed == 1.0 ? off : on, onTap: _speedSheet),
+          _YtCtl(icon: Fa.speed_rounded, label: '$speed×', color: speed == 1.0 ? off : on, onTap: _speedSheet),
           const Spacer(),
-          _YtCtl(icon: Icons.lyrics_rounded, label: '', color: _lyrOpen ? on : off, onTap: () => setState(() => _lyrOpen = !_lyrOpen)),
+          _YtCtl(icon: Fa.lyrics_rounded, label: '', color: _lyrOpen ? on : off, onTap: () => setState(() => _lyrOpen = !_lyrOpen)),
           const SizedBox(width: 6),
           _YtCtl(
-            icon: Icons.all_inclusive_rounded,
+            icon: Fa.all_inclusive_rounded,
             label: widget.player.autoplay ? 'Auto' : '',
             color: widget.player.autoplay ? on : off,
             onTap: () {
@@ -1427,7 +1597,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
           ),
           const SizedBox(width: 6),
           _YtCtl(
-            icon: Icons.repeat_one_rounded,
+            icon: Fa.repeat_one_rounded,
             label: '',
             color: _repeat ? on : off,
             onTap: () {
@@ -1501,7 +1671,8 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
     );
   }
 
-  Widget _waveDeck(double height) {
+  /// [bars] false drops the waveform and keeps only the buttons (Orbital tab).
+  Widget _waveDeck(double height, {bool bars = true}) {
     final accent = widget.accent;
     final t = _t;
     return StreamBuilder<Duration>(
@@ -1524,6 +1695,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                 final w = box.maxWidth;
                 double frac(Offset o) => w <= 0 ? 0.0 : (o.dx / w).clamp(0.0, 1.0).toDouble();
                 return Stack(children: [
+                  if (bars)
                   Positioned.fill(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
@@ -1544,15 +1716,15 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                   ),
                   Center(
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      _YtCirc(size: 38, icon: Icons.keyboard_double_arrow_left_rounded, iconSize: 16, dim: true, tooltip: 'Previous', onTap: () => widget.player.previous()),
+                      _YtCirc(size: 38, icon: Fa.keyboard_double_arrow_left_rounded, iconSize: 16, dim: true, tooltip: 'Previous', onTap: () => widget.player.previous()),
                       const SizedBox(width: 8),
-                      _YtCirc(size: 56, icon: Icons.replay_10_rounded, iconSize: 26, tooltip: 'Back 10 s', onTap: () => _p.seek(Duration(milliseconds: math.max(0, _p.position.inMilliseconds - 10000)))),
+                      _YtCirc(size: 56, icon: Fa.replay_10_rounded, iconSize: 26, tooltip: 'Back 10 s', onTap: () => _p.seek(Duration(milliseconds: math.max(0, _p.position.inMilliseconds - 10000)))),
                       const SizedBox(width: 8),
                       AnimatedBuilder(
                         animation: _c,
                         builder: (BuildContext context, Widget? _) => _YtCirc(
                           size: 80,
-                          icon: on ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                          icon: on ? Fa.pause_rounded : Fa.play_arrow_rounded,
                           iconSize: 40,
                           busy: busy,
                           ring: lighter(accent),
@@ -1568,7 +1740,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                       const SizedBox(width: 8),
                       _YtCirc(
                         size: 56,
-                        icon: Icons.forward_10_rounded,
+                        icon: Fa.forward_10_rounded,
                         iconSize: 26,
                         tooltip: 'Forward 10 s',
                         onTap: () {
@@ -1579,7 +1751,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                       const SizedBox(width: 8),
                       _YtCirc(
                         size: 38,
-                        icon: Icons.keyboard_double_arrow_right_rounded,
+                        icon: Fa.keyboard_double_arrow_right_rounded,
                         iconSize: 16,
                         dim: true,
                         tooltip: 'Next related song',
@@ -1594,8 +1766,8 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                       ),
                     ]),
                   ),
-                  Positioned(left: 4, bottom: 0, child: _YtTimePill(_fmtTime(shown))),
-                  Positioned(right: 4, bottom: 0, child: _YtTimePill(_fmtTime(dur))),
+                  if (bars) Positioned(left: 4, bottom: 0, child: _YtTimePill(_fmtTime(shown))),
+                  if (bars) Positioned(right: 4, bottom: 0, child: _YtTimePill(_fmtTime(dur))),
                 ]);
               }),
             );
@@ -1665,7 +1837,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                               Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                             ]),
                           ),
-                          Icon(Icons.skip_next_rounded, color: Colors.white.withAlpha(170)),
+                          FaIcon(Fa.skip_next_rounded, color: Colors.white.withAlpha(170)),
                         ]),
                       ),
                     ),
@@ -1684,7 +1856,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                       onTap: _showQueueSheet,
                       child: Padding(
                         padding: const EdgeInsets.all(14),
-                        child: Icon(Icons.queue_music_rounded, color: Colors.white.withAlpha(200)),
+                        child: FaIcon(Fa.queue_music_rounded, color: Colors.white.withAlpha(200)),
                       ),
                     ),
                   ),
@@ -1783,7 +1955,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                                         color: Colors.redAccent,
                                         borderRadius: radius,
                                       ),
-                                      child: const Icon(Icons.delete_rounded, color: Colors.white),
+                                      child: const FaIcon(Fa.delete_rounded, color: Colors.white),
                                     ),
                                     onDismissed: (_) {
                                       widget.player.removeFromQueue(index);
@@ -1846,7 +2018,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                                                         padding: const EdgeInsets.only(top: 4),
                                                         child: Row(
                                                           children: [
-                                                            Icon(Icons.timer_outlined, size: 10, color: Colors.white.withAlpha(80)),
+                                                            FaIcon(Fa.timer_outlined, size: 10, color: Colors.white.withAlpha(80)),
                                                             const SizedBox(width: 4),
                                                             Text(
                                                                 _fmtTime(t.duration),
@@ -1859,7 +2031,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                                                 ),
                                                 IconButton(
                                                     tooltip: 'Remove',
-                                                    icon: Icon(Icons.close_rounded, size: 20, color: Colors.white.withAlpha(100)),
+                                                    icon: FaIcon(Fa.close_rounded, size: 20, color: Colors.white.withAlpha(100)),
                                                     onPressed: () => widget.player.removeFromQueue(index)
                                                 ),
                                               ]),
@@ -1885,28 +2057,389 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
     );
   }
 
-  Widget _portrait(BuildContext context) {
-    return LayoutBuilder(builder: (BuildContext context, BoxConstraints box) {
-      final cw = math.max(0.0, box.maxWidth - 32).toDouble();
-      final coverH = math.min(cw, math.max(170.0, box.maxHeight - 430)).toDouble();
-      return SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: box.maxHeight),
-          child: Column(children: [
-            _topBar(),
-            _lyrOpen ? _lyricsPanel(cw, coverH) : _cover(cw, coverH),
-            const SizedBox(height: 12),
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _pillRow()),
-            const SizedBox(height: 12),
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _waveDeck(176)),
-            const SizedBox(height: 12),
-            _formatPill(),
-            _upNext(),
-            const SizedBox(height: 16),
-          ]),
+  // ---------------------------------------------------------------- orbital layout, the same as the local player
+
+  Widget _orbitTop() {
+    return SizedBox(
+      height: 40,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Center(
+            child: Text('NOW PLAYING', style: TextStyle(fontSize: 10, letterSpacing: 2.4, fontWeight: FontWeight.w800, color: Colors.white.withAlpha(120))),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _YtRound(icon: Fa.keyboard_arrow_down_rounded, tooltip: 'Back', onTap: () => Navigator.of(context).pop()),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: darkPill(),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const FaIcon(Fa.smart_display_rounded, size: 14, color: Color(0xFFFF5252)),
+                const SizedBox(width: 6),
+                const Text('YouTube', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _orbitTabs() {
+    final accent = widget.accent;
+    Widget tab(String label, bool active, VoidCallback onTap) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(color: active ? accent.withAlpha(52) : Colors.transparent, borderRadius: BorderRadius.circular(99)),
+          child: Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: active ? lighter(accent) : Colors.white.withAlpha(140))),
         ),
       );
-    });
+    }
+
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(color: const Color(0xFF12121A).withAlpha(190), borderRadius: BorderRadius.circular(99)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          tab('Orbital', !_lyrOpen, () => setState(() => _lyrOpen = false)),
+          tab('Lyrics', _lyrOpen, () => setState(() => _lyrOpen = true)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _stage() {
+    final accent = widget.accent;
+    final t = _t;
+    return StreamBuilder<PlayerState>(
+      stream: _p.playerStateStream,
+      builder: (BuildContext context, AsyncSnapshot<PlayerState> ss) {
+        final on = ss.data?.playing ?? _p.playing;
+        return StreamBuilder<Duration>(
+          stream: _p.positionStream,
+          builder: (BuildContext context, AsyncSnapshot<Duration> ps) {
+            final pos = ps.data ?? Duration.zero;
+            final dur = _p.duration ?? t.duration;
+            final ms = dur.inMilliseconds;
+            final prog = ms > 0 ? (pos.inMilliseconds / ms).clamp(0.0, 1.0).toDouble() : 0.0;
+            return ValueListenableBuilder<int>(
+              valueListenable: widget.player.tick,
+              builder: (BuildContext context, int _, Widget? __) {
+                final n = widget.player.upNext;
+                return OrbitStage(
+                  key: const ValueKey<String>('yt_orbit'),
+                  accent: accent,
+                  playing: on,
+                  prog: prog,
+                  canSeek: ms > 0,
+                  trackId: t.id,
+                  peaks: _peaks,
+                  art: _netChain(_bigCovers(t), () => Container(color: const Color(0xFF161624), child: FaIcon(Fa.music_note_rounded, size: 60, color: Colors.white.withAlpha(60)))),
+                  nextArt: n == null ? null : _netChain(<String>[_coverUrl(n), 'https://i.ytimg.com/vi/${n.id}/hqdefault.jpg'], () => Container(color: const Color(0xFF25252A))),
+                  nextTitle: n?.title ?? '',
+                  onNext: () => widget.player.next(),
+                  onToggle: () {
+                    on ? widget.player.pause() : widget.player.resume();
+                  },
+                  onSeek: (double f) => _p.seek(Duration(milliseconds: (f * ms).round())),
+                  badge: Container(
+                    padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF12121A).withAlpha(225),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: accent.withAlpha(95)),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const FaIcon(Fa.smart_display_rounded, size: 22, color: Color(0xFFFF5252)),
+                      const SizedBox(width: 8),
+                      Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('YOUTUBE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 0.4, color: lighter(accent))),
+                        Text('Streaming · lossy', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white.withAlpha(185))),
+                      ]),
+                    ]),
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _trackInfo() {
+    final t = _t;
+    final accent = widget.accent;
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: -0.5, color: Colors.white)),
+              const SizedBox(height: 3),
+              Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Colors.white.withAlpha(155))),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        ListenableBuilder(
+          listenable: YtPlaylists.shared,
+          builder: (BuildContext context, Widget? _) => _YtRound(
+            icon: YtPlaylists.shared.inAny(t.id) ? Fa.playlist_add_check_rounded : Fa.playlist_add_rounded,
+            tooltip: 'Add to a playlist',
+            onTap: () => showAddToPlaylist(context, t, accent),
+          ),
+        ),
+        const SizedBox(width: 8),
+        _YtRound(icon: Fa.link_rounded, tooltip: 'Copy link', onTap: _copyLink),
+      ],
+    );
+  }
+
+  /// The slim waveform bar the Lyrics tab gets (the orbit ring is the progress bar on the Orbital tab).
+  Widget _seekBar(double height) {
+    final accent = widget.accent;
+    final t = _t;
+    return StreamBuilder<Duration>(
+      stream: _p.positionStream,
+      builder: (BuildContext context, AsyncSnapshot<Duration> ps) {
+        final pos = ps.data ?? Duration.zero;
+        final dur = _p.duration ?? t.duration;
+        final ms = dur.inMilliseconds;
+        final prog = (_drag ?? (ms > 0 ? pos.inMilliseconds / ms : 0.0)).clamp(0.0, 1.0).toDouble();
+        final shown = Duration(milliseconds: (prog * ms).round());
+        return StreamBuilder<PlayerState>(
+          stream: _p.playerStateStream,
+          builder: (BuildContext context, AsyncSnapshot<PlayerState> ss) {
+            final on = ss.data?.playing ?? false;
+            return Container(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFF12121A).withAlpha(200),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withAlpha(20)),
+              ),
+              child: SizedBox(
+                height: height,
+                child: LayoutBuilder(builder: (BuildContext context, BoxConstraints box) {
+                  final w = box.maxWidth;
+                  double frac(Offset o) => w <= 0 ? 0.0 : (o.dx / w).clamp(0.0, 1.0).toDouble();
+                  return Stack(children: [
+                    Positioned.fill(
+                      bottom: 18,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapUp: ms > 0 ? (TapUpDetails d) => _p.seek(Duration(milliseconds: (frac(d.localPosition) * ms).round())) : null,
+                        onHorizontalDragStart: ms > 0 ? (DragStartDetails d) => setState(() => _drag = frac(d.localPosition)) : null,
+                        onHorizontalDragUpdate: ms > 0 ? (DragUpdateDetails d) => setState(() => _drag = frac(d.localPosition)) : null,
+                        onHorizontalDragEnd: (DragEndDetails d) {
+                          final f = _drag;
+                          setState(() => _drag = null);
+                          if (f != null && ms > 0) _p.seek(Duration(milliseconds: (f * ms).round()));
+                        },
+                        onHorizontalDragCancel: () => setState(() => _drag = null),
+                        child: AnimatedBuilder(
+                          animation: _c,
+                          builder: (BuildContext context, Widget? _) => CustomPaint(painter: _YtBars(_peaks, prog, accent, on, _c.value * _loop), size: Size.infinite),
+                        ),
+                      ),
+                    ),
+                    Positioned(left: 0, bottom: 0, child: Text(_fmtTime(shown), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white.withAlpha(160)))),
+                    Positioned(right: 0, bottom: 0, child: Text(_fmtTime(dur), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white.withAlpha(160)))),
+                  ]);
+                }),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _controls() {
+    final accent = widget.accent;
+    final dim = Colors.white.withAlpha(110);
+    return StreamBuilder<PlayerState>(
+      stream: _p.playerStateStream,
+      builder: (BuildContext context, AsyncSnapshot<PlayerState> ss) {
+        final st = ss.data;
+        final busy = st != null && (st.processingState == ProcessingState.loading || st.processingState == ProcessingState.buffering);
+        final on = st?.playing ?? false;
+        final auto = widget.player.autoplay;
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            IconButton(
+              tooltip: 'Autoplay',
+              icon: FaIcon(Fa.all_inclusive_rounded, size: 22, color: auto ? lighter(accent) : dim),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                setState(() => widget.player.autoplay = !widget.player.autoplay);
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(content: Text(widget.player.autoplay ? 'Autoplay on: a related song plays when this one ends' : 'Autoplay off'), behavior: SnackBarBehavior.floating));
+              },
+            ),
+            IconButton(
+              iconSize: 38,
+              icon: const FaIcon(Fa.skip_previous_rounded, color: Colors.white),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                widget.player.previous();
+              },
+            ),
+            GestureDetector(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                on ? widget.player.pause() : widget.player.resume();
+              },
+              child: Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [lighter(accent), accent]),
+                  boxShadow: [BoxShadow(color: accent.withAlpha(110), blurRadius: 28, offset: const Offset(0, 8), spreadRadius: -4)],
+                ),
+                child: busy
+                    ? const Padding(padding: EdgeInsets.all(22), child: CircularProgressIndicator(strokeWidth: 3, color: Color(0xFF08080C)))
+                    : FaIcon(on ? Fa.pause_rounded : Fa.play_arrow_rounded, size: 40, color: const Color(0xFF08080C)),
+              ),
+            ),
+            IconButton(
+              iconSize: 38,
+              icon: const FaIcon(Fa.skip_next_rounded, color: Colors.white),
+              onPressed: () async {
+                HapticFeedback.selectionClick();
+                final ok = await widget.player.next();
+                if (!ok && mounted) {
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(const SnackBar(content: Text('No related song found right now'), behavior: SnackBarBehavior.floating));
+                }
+              },
+            ),
+            IconButton(
+              tooltip: 'Repeat',
+              icon: FaIcon(_repeat ? Fa.repeat_one_rounded : Fa.repeat_rounded, size: 22, color: _repeat ? lighter(accent) : dim),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                setState(() => _repeat = !_repeat);
+                _p.setLoopMode(_repeat ? LoopMode.one : LoopMode.off);
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Sleep timer and speed on the left, autoplay and repeat on the right.
+  Widget _tools({bool full = true}) {
+    final accent = widget.accent;
+    final on = lighter(accent);
+    final off = Colors.white.withAlpha(150);
+    return StreamBuilder<PlayerState>(
+      stream: _p.playerStateStream,
+      builder: (BuildContext context, AsyncSnapshot<PlayerState> _) {
+        final sleep = widget.player.sleepMinutes;
+        final speed = _p.speed;
+        final auto = widget.player.autoplay;
+        return Row(children: [
+          _YtCtl(icon: Fa.timer_rounded, label: sleep > 0 ? '${sleep}m' : '', color: sleep > 0 ? on : off, onTap: _sleepSheet),
+          const SizedBox(width: 6),
+          _YtCtl(icon: Fa.speed_rounded, label: '$speed×', color: speed == 1.0 ? off : on, onTap: _speedSheet),
+          const Spacer(),
+          if (full) ...<Widget>[
+          _YtCtl(
+            icon: Fa.all_inclusive_rounded,
+            label: auto ? 'Auto' : '',
+            color: auto ? on : off,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => widget.player.autoplay = !widget.player.autoplay);
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(content: Text(widget.player.autoplay ? 'Autoplay on: a related song plays when this one ends' : 'Autoplay off'), behavior: SnackBarBehavior.floating));
+            },
+          ),
+          const SizedBox(width: 6),
+          _YtCtl(
+            icon: Fa.repeat_one_rounded,
+            label: '',
+            color: _repeat ? on : off,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => _repeat = !_repeat);
+              _p.setLoopMode(_repeat ? LoopMode.one : LoopMode.off);
+            },
+          ),
+          ],
+        ]);
+      },
+    );
+  }
+
+  Widget _portrait(BuildContext context) {
+    return Column(
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Column(
+        children: [
+          const SizedBox(height: 6),
+          _orbitTop(),
+          const SizedBox(height: 10),
+          _orbitTabs(),
+          const SizedBox(height: 8),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 320),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              layoutBuilder: (Widget? current, List<Widget> previous) => Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: <Widget>[...previous, if (current != null) current],
+              ),
+              child: _lyrOpen
+                  ? LayoutBuilder(
+                      key: const ValueKey<String>('yt_lyrics'),
+                      builder: (BuildContext context, BoxConstraints box) => _lyricsPanel(box.maxWidth, box.maxHeight),
+                    )
+                  : _stage(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _trackInfo(),
+          const SizedBox(height: 10),
+          // Lyrics: the waveform with the play buttons on it. Orbital: buttons only, the ring seeks.
+          AnimatedSize(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _lyrOpen ? _waveDeck(150) : _controls(),
+          ),
+          const SizedBox(height: 8),
+          _tools(full: _lyrOpen),
+        ],
+            ),
+          ),
+        ),
+        _upNext(), // has its own side padding
+        const SizedBox(height: 10),
+      ],
+    );
   }
 
   Widget _landscape(BuildContext context) {
@@ -1923,7 +2456,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 _pillRow(),
                 const SizedBox(height: 14),
-                _waveDeck(150),
+                _lyrOpen ? _waveDeck(150) : _controls(),
                 const SizedBox(height: 14),
                 _formatPill(),
                 _upNext(),
@@ -1958,6 +2491,31 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
                 ),
               ),
             ),
+          // darker towards the bottom so the controls stay readable
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [const Color(0xFF08080C).withAlpha(90), const Color(0xFF08080C).withAlpha(200), const Color(0xFF08080C)],
+                    stops: const [0.0, 0.65, 1.0],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (!look.lite)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: StreamBuilder<bool>(
+                  stream: _p.playingStream,
+                  initialData: _p.playing,
+                  builder: (BuildContext context, AsyncSnapshot<bool> on) => GalaxyBackdrop(playing: on.data ?? false, accent: accent),
+                ),
+              ),
+            ),
           SafeArea(child: land ? _landscape(context) : _portrait(context)),
         ]),
       ),
@@ -1966,7 +2524,7 @@ class _YtNowPlayingState extends State<YtNowPlaying> with SingleTickerProviderSt
 }
 
 class _YtRound extends StatelessWidget {
-  final IconData icon;
+  final FaIconData icon;
   final String tooltip;
   final VoidCallback onTap;
   const _YtRound({required this.icon, required this.tooltip, required this.onTap});
@@ -1980,7 +2538,7 @@ class _YtRound extends StatelessWidget {
         shape: const CircleBorder(),
         child: Ink(
           decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.black.withAlpha(110), border: Border.all(color: Colors.white.withAlpha(26))),
-          child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 40, height: 40, child: Icon(icon, size: 20, color: Colors.white.withAlpha(204)))),
+          child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 40, height: 40, child: FaIcon(icon, size: 20, color: Colors.white.withAlpha(204)))),
         ),
       ),
     );
@@ -1988,7 +2546,7 @@ class _YtRound extends StatelessWidget {
 }
 
 class _YtCtl extends StatelessWidget {
-  final IconData icon;
+  final FaIconData icon;
   final String label;
   final Color color;
   final VoidCallback onTap;
@@ -2007,7 +2565,7 @@ class _YtCtl extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 17, color: color),
+              FaIcon(icon, size: 17, color: color),
               if (label.isNotEmpty) ...[const SizedBox(width: 6), Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color))],
             ]),
           ),
@@ -2030,7 +2588,7 @@ class _YtTimePill extends StatelessWidget {
 
 class _YtCirc extends StatelessWidget {
   final double size, iconSize;
-  final IconData icon;
+  final FaIconData icon;
   final bool busy, dim;
   final Color? ring, glow;
   final double? glowBlur;
@@ -2060,7 +2618,7 @@ class _YtCirc extends StatelessWidget {
               height: size,
               child: busy
                   ? Padding(padding: EdgeInsets.all(size * 0.3), child: const CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                  : Icon(icon, size: iconSize, color: Colors.white.withAlpha(dim ? 150 : 255)),
+                  : FaIcon(icon, size: iconSize, color: Colors.white.withAlpha(dim ? 150 : 255)),
             ),
           ),
         ),
@@ -2122,7 +2680,12 @@ class _YtLyrics extends StatefulWidget {
   final bool busy;
   final VoidCallback onBest, onOwn, onCustom;
   final Future<void> Function({String? custom}) onChoose;
+  final bool full; // the full-screen page: bigger text
+  final VoidCallback? onFull; // opens the full-screen page (not shown on the page itself)
   const _YtLyrics({
+    super.key,
+    this.full = false,
+    this.onFull,
     required this.state,
     required this.data,
     required this.player,
@@ -2266,7 +2829,7 @@ class _YtLyricsState extends State<_YtLyrics> with SingleTickerProviderStateMixi
               for (final e in kTrLangs.entries)
                 ListTile(
                   title: Text(e.value, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  trailing: e.key == cur ? Icon(Icons.check_rounded, color: lighter(accent)) : null,
+                  trailing: e.key == cur ? FaIcon(Fa.check_rounded, color: lighter(accent)) : null,
                   onTap: () => Navigator.of(c).pop(e.key),
                 ),
               const SizedBox(height: 8),
@@ -2560,15 +3123,15 @@ class _YtLyricsState extends State<_YtLyrics> with SingleTickerProviderStateMixi
 
   Widget _toolbar() {
     final accent = widget.accent;
-    Widget circle(IconData icon, bool enabled, {bool on = false}) => Ink(
+    Widget circle(FaIconData icon, bool enabled, {bool on = false}) => Ink(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: on ? accent.withAlpha(110) : Colors.black.withAlpha(90),
         border: Border.all(color: on ? lighter(accent).withAlpha(150) : Colors.white.withAlpha(26)),
       ),
-      child: SizedBox(width: 36, height: 36, child: Icon(icon, size: 18, color: on ? Colors.white : Colors.white.withAlpha(enabled ? 210 : 80))),
+      child: SizedBox(width: 36, height: 36, child: FaIcon(icon, size: 18, color: on ? Colors.white : Colors.white.withAlpha(enabled ? 210 : 80))),
     );
-    Widget btn(IconData icon, String tip, VoidCallback? onTap, {bool on = false, VoidCallback? onLong}) => Tooltip(
+    Widget btn(FaIconData icon, String tip, VoidCallback? onTap, {bool on = false, VoidCallback? onLong}) => Tooltip(
       message: tip,
       child: Material(
         color: Colors.transparent,
@@ -2576,9 +3139,9 @@ class _YtLyricsState extends State<_YtLyrics> with SingleTickerProviderStateMixi
         child: InkWell(customBorder: const CircleBorder(), onTap: onTap, onLongPress: onLong, child: circle(icon, onTap != null, on: on)),
       ),
     );
-    PopupMenuItem<int> item(int v, IconData icon, String label) => PopupMenuItem<int>(
+    PopupMenuItem<int> item(int v, FaIconData icon, String label) => PopupMenuItem<int>(
       value: v,
-      child: Row(children: [Icon(icon, size: 19, color: lighter(accent)), const SizedBox(width: 12), Text(label, style: const TextStyle(fontWeight: FontWeight.w600))]),
+      child: Row(children: [FaIcon(icon, size: 19, color: lighter(accent)), const SizedBox(width: 12), Text(label, style: const TextStyle(fontWeight: FontWeight.w600))]),
     );
     final free = !widget.busy;
     final hasLines = widget.data != null && widget.data!.lines.isNotEmpty;
@@ -2590,12 +3153,16 @@ class _YtLyricsState extends State<_YtLyrics> with SingleTickerProviderStateMixi
         const SizedBox(width: 10),
         if (working) SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: lighter(accent))),
         const Spacer(),
+        if (widget.onFull != null && !widget.full) ...[
+          btn(Fa.fullscreen_rounded, 'Full screen lyrics', widget.onFull),
+          const SizedBox(width: 6),
+        ],
         if (hasLines) ...[
-          btn(Icons.translate_rounded, _showTr ? 'Hide translation' : 'Translate to ${kTrLangs[_lang ?? _defLang] ?? (_lang ?? _defLang)} (hold to change)', _toggleTr, on: _showTr, onLong: _pickLang),
+          btn(Fa.translate_rounded, _showTr ? 'Hide translation' : 'Translate to ${kTrLangs[_lang ?? _defLang] ?? (_lang ?? _defLang)} (hold to change)', _toggleTr, on: _showTr, onLong: _pickLang),
           const SizedBox(width: 6),
         ],
         if (hasLines && _canRomaji) ...[
-          btn(Icons.spellcheck_rounded, _showRo ? 'Hide pronunciation' : 'Show pronunciation', _toggleRo, on: _showRo),
+          btn(Fa.spellcheck_rounded, _showRo ? 'Hide pronunciation' : 'Show pronunciation', _toggleRo, on: _showRo),
           const SizedBox(width: 6),
         ],
         PopupMenuButton<int>(
@@ -2623,13 +3190,13 @@ class _YtLyricsState extends State<_YtLyrics> with SingleTickerProviderStateMixi
             }
           },
           itemBuilder: (BuildContext _) => [
-            item(4, Icons.language_rounded, 'Translation language: ${kTrLangs[_lang ?? _defLang] ?? (_lang ?? _defLang)}'),
-            item(0, Icons.auto_fix_high_rounded, 'Find online (best pick)'),
-            item(1, Icons.manage_search_rounded, 'Search everywhere and choose'),
-            item(2, Icons.edit_note_rounded, 'Search by your own words'),
-            item(3, Icons.paste_rounded, 'Paste custom .lrc'),
+            item(4, Fa.language_rounded, 'Translation language: ${kTrLangs[_lang ?? _defLang] ?? (_lang ?? _defLang)}'),
+            item(0, Fa.auto_fix_high_rounded, 'Find online (best pick)'),
+            item(1, Fa.manage_search_rounded, 'Search everywhere and choose'),
+            item(2, Fa.edit_note_rounded, 'Search by your own words'),
+            item(3, Fa.paste_rounded, 'Paste custom .lrc'),
           ],
-          child: circle(Icons.more_horiz_rounded, free),
+          child: circle(Fa.more_horiz_rounded, free),
         ),
       ]),
     );
@@ -2651,7 +3218,7 @@ class _YtLyricsState extends State<_YtLyrics> with SingleTickerProviderStateMixi
       ));
     }
     if (d == null || d.lines.isEmpty) {
-      Widget pill(IconData icon, String label, VoidCallback onTap) => Material(
+      Widget pill(FaIconData icon, String label, VoidCallback onTap) => Material(
         color: Colors.transparent,
         child: Ink(
           decoration: BoxDecoration(color: Colors.white.withAlpha(20), borderRadius: BorderRadius.circular(999), border: Border.all(color: Colors.white.withAlpha(26))),
@@ -2661,7 +3228,7 @@ class _YtLyricsState extends State<_YtLyrics> with SingleTickerProviderStateMixi
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 17, color: lighter(widget.accent)),
+                FaIcon(icon, size: 17, color: lighter(widget.accent)),
                 const SizedBox(width: 8),
                 Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
               ]),
@@ -2673,16 +3240,16 @@ class _YtLyricsState extends State<_YtLyrics> with SingleTickerProviderStateMixi
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.lyrics_outlined, size: 44, color: Colors.white.withAlpha(90)),
+            FaIcon(Fa.lyrics_outlined, size: 44, color: Colors.white.withAlpha(90)),
             const SizedBox(height: 12),
             const Text('No lyrics found for this song', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             const SizedBox(height: 6),
             Text('Search by hand:', style: TextStyle(color: Colors.white.withAlpha(130))),
             const SizedBox(height: 14),
             Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
-              pill(Icons.auto_fix_high_rounded, 'Best pick', widget.onBest),
-              pill(Icons.manage_search_rounded, 'Choose', () => widget.onChoose()),
-              pill(Icons.edit_note_rounded, 'My own words', widget.onOwn),
+              pill(Fa.auto_fix_high_rounded, 'Best pick', widget.onBest),
+              pill(Fa.manage_search_rounded, 'Choose', () => widget.onChoose()),
+              pill(Fa.edit_note_rounded, 'My own words', widget.onOwn),
             ]),
           ]),
         ),
@@ -2766,18 +3333,18 @@ class _YtLyricsState extends State<_YtLyrics> with SingleTickerProviderStateMixi
       if (ro)
         Padding(
           padding: const EdgeInsets.only(top: 3),
-          child: Text(l.ro!, style: TextStyle(fontSize: 14, height: 1.25, fontWeight: FontWeight.w600, color: lighter(widget.accent).withAlpha(isOn ? 255 : 200))),
+          child: Text(l.ro!, style: TextStyle(fontSize: widget.full ? 17 : 14, height: 1.25, fontWeight: FontWeight.w600, color: lighter(widget.accent).withAlpha(isOn ? 255 : 200))),
         ),
       if (tr)
         Padding(
           padding: const EdgeInsets.only(top: 3),
-          child: Text(l.tr!, style: TextStyle(fontSize: 15, height: 1.25, fontStyle: FontStyle.italic, fontWeight: FontWeight.w600, color: Colors.white.withAlpha(isOn ? 215 : 160))),
+          child: Text(l.tr!, style: TextStyle(fontSize: widget.full ? 18 : 15, height: 1.25, fontStyle: FontStyle.italic, fontWeight: FontWeight.w600, color: Colors.white.withAlpha(isOn ? 215 : 160))),
         ),
     ]);
   }
 
   Widget _mainLine(LyricsData d, LyricLine l, bool isOn) {
-    final style = TextStyle(fontSize: 22, height: 1.25, fontWeight: isOn ? FontWeight.w800 : FontWeight.w700, color: Colors.white);
+    final style = TextStyle(fontSize: widget.full ? 30 : 22, height: 1.25, fontWeight: isOn ? FontWeight.w800 : FontWeight.w700, color: Colors.white);
     if (!isOn || !d.synced || l.words == null || l.words!.isEmpty) {
       return Text(l.text.isEmpty ? '♪' : l.text, style: style);
     }

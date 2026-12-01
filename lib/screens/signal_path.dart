@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../design.dart';
 import '../native.dart';
 import '../widgets.dart' show toast;
+import '../fa.dart';
 
 /// "Signal path": where the sound of the current song goes, step by step, and whether it stays untouched.
 void showSignalPath(BuildContext context, AppState s) {
@@ -130,7 +131,7 @@ class _SignalPath extends StatelessWidget {
                 Expanded(
                   child: Column(children: [
                     Expanded(child: Container(width: 1.5, margin: const EdgeInsets.only(top: 6), color: Colors.white.withAlpha(60))),
-                    Icon(Icons.arrow_drop_down_rounded, size: 20, color: Colors.white.withAlpha(150)),
+                    FaIcon(Fa.arrow_drop_down_rounded, size: 20, color: Colors.white.withAlpha(150)),
                   ]),
                 ),
             ]),
@@ -161,7 +162,7 @@ class _SignalPath extends StatelessWidget {
         alignment: Alignment.center,
         child: ok == _Ok.unknown
             ? const Text('?', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.black87))
-            : Icon(ok == _Ok.yes ? Icons.check_rounded : Icons.close_rounded, size: 14, color: Colors.black87),
+            : FaIcon(ok == _Ok.yes ? Fa.check_rounded : Fa.close_rounded, size: 14, color: Colors.black87),
       );
     }
 
@@ -188,7 +189,7 @@ class _SignalPath extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(color: col.withAlpha(40), borderRadius: BorderRadius.circular(14)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(pass ? Icons.check_circle_rounded : Icons.warning_amber_rounded, size: 18, color: col),
+              FaIcon(pass ? Fa.check_circle_rounded : Fa.warning_amber_rounded, size: 18, color: col),
               const SizedBox(width: 8),
               Flexible(child: Text(pass ? 'The samples reach Android\'s output untouched' : 'Samples are modified before the speaker', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: col))),
             ]),
@@ -221,7 +222,7 @@ class _SignalPath extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 14),
         child: Row(children: [
           const Expanded(child: Text('SIGNAL PATH', style: TextStyle(fontSize: 13, letterSpacing: 3.2, fontWeight: FontWeight.w800))),
-          IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop()),
+          IconButton(icon: const FaIcon(Fa.close_rounded), onPressed: () => Navigator.of(context).pop()),
         ]),
       ),
       verdict(),
@@ -229,7 +230,7 @@ class _SignalPath extends StatelessWidget {
       sec(state.infoOwn ? stripes() : badge('EXO'), 'Decoder', decoder),
       sec(badge('SRC'), 'Resampler', resampler),
       sec(badge('DSP'), 'DSP', dsp),
-      sec(const Icon(Icons.volume_up_rounded, color: Color(0xFFFF9F43), size: 26), 'Output', output, last: true),
+      sec(const FaIcon(Fa.volume_up_rounded, color: Color(0xFFFF9F43), size: 26), 'Output', output, last: true),
     ]);
   }
 }

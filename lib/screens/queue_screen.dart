@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../design.dart';
 import '../models.dart';
 import '../widgets.dart';
+import '../fa.dart';
 
 /// "Playing Next": the songs that will play, in order. Hold a row and drag to reorder it.
 class QueueScreen extends StatefulWidget {
@@ -61,7 +62,7 @@ class _QueueScreenState extends State<QueueScreen> {
                   Positioned(
                     top: MediaQuery.of(context).padding.top + 16,
                     left: 20,
-                    child: Icon(Icons.grid_view_rounded, color: Colors.white.withAlpha(100), size: 20),
+                    child: FaIcon(Fa.grid_view_rounded, color: Colors.white.withAlpha(100), size: 20),
                   ),
                   Positioned(
                     top: MediaQuery.of(context).padding.top + 16,
@@ -108,12 +109,12 @@ class _QueueScreenState extends State<QueueScreen> {
                             children: [
                               const Text('Playing\nNext', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, height: 1.1, letterSpacing: -0.5)),
                               const SizedBox(width: 8),
-                              _ModePill(label: 'Shuffle', icon: Icons.shuffle_rounded, active: state.shuffle, accent: accent, onTap: () { tapFeedback(state); if (!state.shuffle) state.toggleShuffle(); }),
-                              _ModePill(label: 'Original', icon: Icons.format_list_numbered_rounded, active: !state.shuffle, accent: accent, onTap: () { tapFeedback(state); if (state.shuffle) state.toggleShuffle(); }),
+                              _ModePill(label: 'Shuffle', icon: Fa.shuffle_rounded, active: state.shuffle, accent: accent, onTap: () { tapFeedback(state); if (!state.shuffle) state.toggleShuffle(); }),
+                              _ModePill(label: 'Original', icon: Fa.format_list_numbered_rounded, active: !state.shuffle, accent: accent, onTap: () { tapFeedback(state); if (state.shuffle) state.toggleShuffle(); }),
                               Text('${q.length}\ntracks', style: TextStyle(fontSize: 13, height: 1.2, color: Colors.white.withAlpha(128))),
                               IconButton(
                                 tooltip: _searching ? 'Close search' : 'Search the queue',
-                                icon: Icon(_searching ? Icons.search_off_rounded : Icons.search_rounded),
+                                icon: FaIcon(_searching ? Fa.search_off_rounded : Fa.search_rounded),
                                 onPressed: () => setState(() {
                                   _searching = !_searching;
                                   if (!_searching) _find.clear();
@@ -169,7 +170,7 @@ class _QueueScreenState extends State<QueueScreen> {
 
 class _ModePill extends StatelessWidget {
   final String label;
-  final IconData icon;
+  final FaIconData icon;
   final bool active;
   final Color accent;
   final VoidCallback onTap;
@@ -193,7 +194,7 @@ class _ModePill extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 16, color: fg),
+              FaIcon(icon, size: 16, color: fg),
               const SizedBox(width: 8),
               Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: fg)),
             ]),
@@ -283,7 +284,7 @@ class _QueueRow extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 4),
                         child: Row(
                           children: [
-                            Icon(Icons.format_align_left_rounded, size: 10, color: Colors.white.withAlpha(80)),
+                            FaIcon(Fa.format_align_left_rounded, size: 10, color: Colors.white.withAlpha(80)),
                             const SizedBox(width: 4),
                             Text(
                                 '${track.ext} | ${(track.rate / 1000).toStringAsFixed(track.rate % 1000 == 0 ? 0 : 1)} kHz | ${track.bits} bit',
@@ -298,7 +299,7 @@ class _QueueRow extends StatelessWidget {
                 // Remove Button
                 IconButton(
                     tooltip: 'Remove',
-                    icon: Icon(Icons.close_rounded, size: 20, color: Colors.white.withAlpha(100)),
+                    icon: FaIcon(Fa.close_rounded, size: 20, color: Colors.white.withAlpha(100)),
                     onPressed: () => state.removeFromQueue(index)
                 ),
               ]),

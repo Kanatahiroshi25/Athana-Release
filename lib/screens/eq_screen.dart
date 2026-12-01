@@ -8,6 +8,7 @@ import '../design.dart';
 import '../eq_presets.dart';
 import 'mixer_panel.dart';
 import '../widgets.dart';
+import '../fa.dart';
 
 /// The equalizer: ten bands, a preamp and lots of starting points.
 /// The curve you see is the real response of the filters the player uses.
@@ -84,7 +85,7 @@ class _EqScreenState extends State<EqScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 16, 2),
       child: Row(children: [
-        IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).maybePop()),
+        IconButton(icon: const FaIcon(Fa.arrow_back_rounded), onPressed: () => Navigator.of(context).maybePop()),
         const SizedBox(width: 4),
         Expanded(child: Text(_tab == 1 ? 'Mixer' : 'Equalizer', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5))),
         TextButton.icon(
@@ -97,7 +98,7 @@ class _EqScreenState extends State<EqScreen> {
               toast(context, 'Back to flat');
             }
           },
-          icon: const Icon(Icons.restart_alt_rounded, size: 18),
+          icon: const FaIcon(Fa.restart_alt_rounded, size: 18),
           label: const Text('Reset'),
         ),
       ]),
@@ -106,7 +107,7 @@ class _EqScreenState extends State<EqScreen> {
 
   /// Equalizer | Mixer, as a rounded switch under the title.
   Widget _tabs(Color accent) {
-    Widget item(int i, IconData icon, String label, bool lit) {
+    Widget item(int i, FaIconData icon, String label, bool lit) {
       final sel = _tab == i;
       return Expanded(
         child: GestureDetector(
@@ -117,7 +118,7 @@ class _EqScreenState extends State<EqScreen> {
             padding: const EdgeInsets.symmetric(vertical: 11),
             decoration: BoxDecoration(color: sel ? Colors.white.withAlpha(22) : Colors.transparent, borderRadius: BorderRadius.circular(22)),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(icon, size: 21, color: sel ? Colors.white : Colors.white.withAlpha(130)),
+              FaIcon(icon, size: 21, color: sel ? Colors.white : Colors.white.withAlpha(130)),
               const SizedBox(width: 8),
               Text(label, style: TextStyle(fontWeight: FontWeight.w800, color: sel ? Colors.white : Colors.white.withAlpha(130))),
               if (lit) Padding(padding: const EdgeInsets.only(left: 7), child: Container(width: 7, height: 7, decoration: BoxDecoration(color: lighter(accent), shape: BoxShape.circle))),
@@ -131,7 +132,7 @@ class _EqScreenState extends State<EqScreen> {
         ? Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(Icons.headphones_rounded, size: 14, color: lighter(accent)),
+              FaIcon(Fa.headphones_rounded, size: 14, color: lighter(accent)),
               const SizedBox(width: 6),
               Flexible(child: Text('Saved for: ${s.outLabel}', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Colors.white.withAlpha(150)))),
             ]),
@@ -145,8 +146,8 @@ class _EqScreenState extends State<EqScreen> {
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(color: Colors.white.withAlpha(12), borderRadius: BorderRadius.circular(26), border: Border.all(color: Colors.white.withAlpha(18))),
         child: Row(children: [
-          item(0, Icons.equalizer_rounded, 'Equalizer', s.prefs.eqOn),
-          item(1, Icons.tune_rounded, 'Mixer', !s.mixIsDefault || s.speed != 1.0),
+          item(0, Fa.equalizer_rounded, 'Equalizer', s.prefs.eqOn),
+          item(1, Fa.tune_rounded, 'Mixer', !s.mixIsDefault || s.speed != 1.0),
         ]),
       ),
       ]),
@@ -166,7 +167,7 @@ class _EqScreenState extends State<EqScreen> {
             width: 42,
             height: 42,
             decoration: BoxDecoration(color: (on ? accent : Colors.white).withAlpha(on ? 70 : 20), borderRadius: BorderRadius.circular(14)),
-            child: Icon(Icons.equalizer_rounded, color: on ? lighter(accent) : Colors.white.withAlpha(150)),
+            child: FaIcon(Fa.equalizer_rounded, color: on ? lighter(accent) : Colors.white.withAlpha(150)),
           ),
           const SizedBox(width: 14),
           Expanded(

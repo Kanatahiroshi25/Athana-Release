@@ -11,30 +11,32 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_state.dart' show kAccents;
 import '../design.dart';
+import '../nav_bar.dart' show kOrbitNavBarHeight;
 import '../models/yt_track.dart';
 import '../services/athana_player.dart';
 import '../services/yt_music_service.dart';
 import '../services/yt_playlists.dart';
 import 'yt_search_screen.dart' show YtNowPlaying, showAddToPlaylist;
+import '../fa.dart';
 
 class _Mood {
   final String label;
-  final IconData icon;
+  final FaIconData icon;
   final Color color;
   const _Mood(this.label, this.icon, this.color);
 }
 
 const List<_Mood> _moods = <_Mood>[
-  _Mood('Feel good', Icons.wb_sunny_rounded, Color(0xFFFFC857)),
-  _Mood('Sad', Icons.water_drop_rounded, Color(0xFF6EA8FF)),
-  _Mood('Energize', Icons.bolt_rounded, Color(0xFFFF7A59)),
-  _Mood('Relax', Icons.spa_rounded, Color(0xFF5BE3A8)),
-  _Mood('Romance', Icons.favorite_rounded, Color(0xFFFF6FA5)),
-  _Mood('Party', Icons.celebration_rounded, Color(0xFFB388FF)),
-  _Mood('Workout', Icons.fitness_center_rounded, Color(0xFFFF5252)),
-  _Mood('Focus', Icons.center_focus_strong_rounded, Color(0xFF4DD0E1)),
-  _Mood('Sleep', Icons.bedtime_rounded, Color(0xFF7986CB)),
-  _Mood('Commute', Icons.directions_car_rounded, Color(0xFFFFB74D)),
+  _Mood('Feel good', Fa.wb_sunny_rounded, Color(0xFFFFC857)),
+  _Mood('Sad', Fa.water_drop_rounded, Color(0xFF6EA8FF)),
+  _Mood('Energize', Fa.bolt_rounded, Color(0xFFFF7A59)),
+  _Mood('Relax', Fa.spa_rounded, Color(0xFF5BE3A8)),
+  _Mood('Romance', Fa.favorite_rounded, Color(0xFFFF6FA5)),
+  _Mood('Party', Fa.celebration_rounded, Color(0xFFB388FF)),
+  _Mood('Workout', Fa.fitness_center_rounded, Color(0xFFFF5252)),
+  _Mood('Focus', Fa.center_focus_strong_rounded, Color(0xFF4DD0E1)),
+  _Mood('Sleep', Fa.bedtime_rounded, Color(0xFF7986CB)),
+  _Mood('Commute', Fa.directions_car_rounded, Color(0xFFFFB74D)),
 ];
 
 String _greeting() {
@@ -136,7 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return AlertDialog(
           backgroundColor: const Color(0xFF181520),
           title: const Row(children: [
-            Icon(Icons.signal_cellular_alt, color: Colors.orange),
+            FaIcon(Fa.signal_cellular_alt, color: Colors.orange),
             SizedBox(width: 8),
             Text('Mobile Data', style: TextStyle(color: Colors.white)),
           ]),
@@ -404,12 +406,12 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
                 child: Row(children: <Widget>[
-                  Icon(Icons.search_rounded, size: 20, color: Colors.white.withAlpha(120)),
+                  FaIcon(Fa.search_rounded, size: 20, color: Colors.white.withAlpha(120)),
                   const SizedBox(width: 14),
                   Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: _hl(s, q))),
                   IconButton(
                     tooltip: 'Use this text',
-                    icon: Icon(Icons.north_west_rounded, size: 18, color: Colors.white.withAlpha(110)),
+                    icon: FaIcon(Fa.north_west_rounded, size: 18, color: Colors.white.withAlpha(110)),
                     onPressed: () {
                       _controller.value = TextEditingValue(text: s, selection: TextSelection.collapsed(offset: s.length));
                       _onType(s);
@@ -487,40 +489,38 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _header() {
     final back = _mode == 2 && _openList != null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+      padding: const EdgeInsets.fromLTRB(20, 18, 16, 2),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
         if (back)
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => setState(() => _openList = null)),
+            child: IconButton(icon: const FaIcon(Fa.arrow_back_rounded), onPressed: () => setState(() => _openList = null)),
           ),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_greeting().toUpperCase(), style: TextStyle(fontSize: 11, letterSpacing: 3.3, fontWeight: FontWeight.w700, color: Colors.white.withAlpha(128))),
-            const SizedBox(height: 4),
-            GradText('Discover', accent: _accent, size: 38),
+            Text(_greeting(), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Colors.white.withAlpha(140))),
+            const SizedBox(height: 2),
+            const Text('Home', style: TextStyle(fontSize: 38, height: 1.05, fontWeight: FontWeight.w900, letterSpacing: -1.2)),
           ]),
         ),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: darkPill(),
-          child: const Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.smart_display_rounded, color: Color(0xFFFF5252), size: 20),
-            SizedBox(width: 7),
-            Text('YouTube', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-          ]),
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withAlpha(16), border: Border.all(color: Colors.white.withAlpha(26))),
+          child: const FaIcon(Fa.smart_display_rounded, color: Color(0xFFFF5252), size: 22),
         ),
       ]),
     );
   }
 
   Widget _searchBox() {
-    final deco = glass(radius: 24).copyWith(
-      border: Border.all(color: _searchFocus ? lighter(_accent).withAlpha(150) : Colors.white.withAlpha(26)),
-      boxShadow: _searchFocus ? [BoxShadow(color: _accent.withAlpha(90), blurRadius: 28, spreadRadius: -8)] : null,
+    final deco = BoxDecoration(
+      color: Colors.white.withAlpha(_searchFocus ? 26 : 16),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: _searchFocus ? lighter(_accent).withAlpha(170) : Colors.white.withAlpha(0)),
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         decoration: deco,
@@ -535,12 +535,12 @@ class _HomeScreenState extends State<HomeScreen> {
             onSubmitted: (_) => _runSearch(),
             decoration: InputDecoration(
               hintText: _mode == 0 ? 'Songs, artists, albums' : (_mode == 1 ? 'Search videos' : ''),
-              hintStyle: TextStyle(color: Colors.white.withAlpha(100)),
-              prefixIcon: Icon(Icons.search_rounded, color: _searchFocus ? lighter(_accent) : Colors.white.withAlpha(140)),
+              hintStyle: TextStyle(color: Colors.white.withAlpha(110)),
+              prefixIcon: FaIcon(Fa.search_rounded, color: _searchFocus ? lighter(_accent) : Colors.white.withAlpha(150)),
               suffixIcon: _controller.text.isEmpty
                   ? null
                   : IconButton(
-                      icon: const Icon(Icons.close_rounded),
+                      icon: const FaIcon(Fa.close_rounded),
                       onPressed: () {
                         _controller.clear();
                         setState(() {
@@ -550,7 +550,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
               border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 17),
+              contentPadding: const EdgeInsets.symmetric(vertical: 15),
             ),
           ),
         ),
@@ -559,24 +559,25 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _modeBar() {
-    Widget item(int m, IconData icon, String label) {
+    Widget item(int m, FaIconData icon, String label) {
       final on = _mode == m;
-      return Expanded(
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _setMode(m),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(999),
-              gradient: on ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [lighter(_accent), _accent]) : null,
-              boxShadow: on ? [BoxShadow(color: _accent.withAlpha(120), blurRadius: 20, offset: const Offset(0, 6), spreadRadius: -6)] : null,
+              color: on ? Colors.white : Colors.white.withAlpha(16),
             ),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(icon, size: 16, color: on ? const Color(0xFF0B0B10) : Colors.white.withAlpha(150)),
-              const SizedBox(width: 4),
-              Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: on ? const Color(0xFF0B0B10) : Colors.white.withAlpha(170))),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              FaIcon(icon, size: 16, color: on ? const Color(0xFF0B0B10) : Colors.white.withAlpha(190)),
+              const SizedBox(width: 6),
+              Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: on ? const Color(0xFF0B0B10) : Colors.white.withAlpha(200))),
             ]),
           ),
         ),
@@ -584,16 +585,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: glass(radius: 999),
-        child: Row(children: [
-          item(0, Icons.music_note_rounded, 'Songs'),
-          item(1, Icons.smart_display_rounded, 'Videos'),
-          item(2, Icons.queue_music_rounded, 'Lists'),
-        ]),
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+      child: Row(children: [
+        item(0, Fa.music_note_rounded, 'Songs'),
+        item(1, Fa.smart_display_rounded, 'Videos'),
+        item(2, Fa.queue_music_rounded, 'Playlists'),
+      ]),
     );
   }
 
@@ -630,7 +627,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (opening)
                   SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: _accent))
                 else if (isPlaying)
-                  Icon(Icons.graphic_eq_rounded, color: lighter(_accent))
+                  FaIcon(Fa.graphic_eq_rounded, color: lighter(_accent))
                 else
                   Text('', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white.withAlpha(120))),
 
@@ -641,7 +638,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     return IconButton(
                       tooltip: 'Add to a playlist',
                       visualDensity: VisualDensity.compact,
-                      icon: Icon(inAny ? Icons.playlist_add_check_rounded : Icons.playlist_add_rounded, color: inAny ? lighter(_accent) : Colors.white.withAlpha(170)),
+                      icon: FaIcon(inAny ? Fa.playlist_add_check_rounded : Fa.playlist_add_rounded, color: inAny ? lighter(_accent) : Colors.white.withAlpha(170)),
                       onPressed: () => showAddToPlaylist(context, t, _accent),
                     );
                   },
@@ -661,6 +658,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final quick = _quickList();
 
     final out = <Widget>[_moodChips()];
+    if (quick.isNotEmpty) out.add(_hero(quick));
     if (_isLoading && _sections.isEmpty && quick.isNotEmpty) {
       // the feed is still loading: show the saved Quick picks at once
       out.add(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [_quickHeader(quick), _quickPicks(quick)]));
@@ -671,13 +669,13 @@ class _HomeScreenState extends State<HomeScreen> {
       out.add(Padding(
         padding: const EdgeInsets.fromLTRB(32, 80, 32, 0),
         child: Column(children: <Widget>[
-          Icon(Icons.cloud_off_rounded, size: 52, color: Colors.white.withAlpha(110)),
+          FaIcon(Fa.cloud_off_rounded, size: 52, color: Colors.white.withAlpha(110)),
           const SizedBox(height: 14),
           Text(_offline ? 'Offline mode is on' : 'Could not load YouTube Music', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
           Text(_offline ? 'Turn it off in Settings → Privacy & online to use YouTube Music.' : 'Check the internet connection and try again.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withAlpha(140))),
           const SizedBox(height: 20),
-          Cta(label: 'Try again', icon: Icons.refresh_rounded, accent: _accent, onTap: () {
+          Cta(label: 'Try again', icon: Fa.refresh_rounded, accent: _accent, onTap: () {
             setState(() => _isLoading = true);
             _loadHomeFeed();
           }),
@@ -707,18 +705,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _moodChips() => SizedBox(
-        height: 56,
+        height: 48,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
           itemCount: _moods.length,
-          separatorBuilder: (BuildContext _, int __) => const SizedBox(width: 10),
+          separatorBuilder: (BuildContext _, int __) => const SizedBox(width: 8),
           itemBuilder: (BuildContext context, int i) {
             final m = _moods[i];
             return Material(
               color: Colors.transparent,
               child: Ink(
-                decoration: glass(radius: 999),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(999), color: m.color.withAlpha(30), border: Border.all(color: m.color.withAlpha(70))),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(999),
                   onTap: () {
@@ -728,20 +726,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     _runSearch();
                   },
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(7, 6, 16, 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Container(
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [lighter(m.color), m.color]),
-                          boxShadow: [BoxShadow(color: m.color.withAlpha(110), blurRadius: 12, spreadRadius: -4)],
-                        ),
-                        child: Icon(m.icon, size: 17, color: const Color(0xFF0B0B10)),
-                      ),
-                      const SizedBox(width: 9),
-                      Text(m.label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                      FaIcon(m.icon, size: 16, color: m.color),
+                      const SizedBox(width: 7),
+                      Text(m.label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
                     ]),
                   ),
                 ),
@@ -751,27 +740,75 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 
-  Widget _title(String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 30, 20, 14),
-        child: Row(children: [
-          Container(
-            width: 4,
-            height: 22,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(3),
-              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [lighter(_accent), _accent]),
-              boxShadow: [BoxShadow(color: _accent.withAlpha(140), blurRadius: 10, spreadRadius: -2)],
-            ),
+  /// Big featured card at the top of Home: the first Quick pick, with a play button.
+  Widget _hero(List<YtTrack> quick) {
+    final t = quick.first;
+    final url = _hi(t.thumbnail ?? '', 800);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: GestureDetector(
+        onTap: () => _player.playFrom(quick, 0),
+        child: Container(
+          height: 220,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [BoxShadow(color: _accent.withAlpha(80), blurRadius: 34, offset: const Offset(0, 14), spreadRadius: -12)],
           ),
-          const SizedBox(width: 10),
-          Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.5))),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: Stack(fit: StackFit.expand, children: [
+              ColoredBox(color: darker(_accent, 0.6)),
+              if (url.isNotEmpty)
+                Image.network(url, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (BuildContext _, Object __, StackTrace? ___) => const SizedBox.shrink()),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withAlpha(60), Colors.black.withAlpha(215)], stops: const [0.25, 0.55, 1]),
+                ),
+              ),
+              Positioned(
+                left: 18,
+                right: 84,
+                bottom: 18,
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(999), color: Colors.white.withAlpha(36)),
+                    child: const Text('LISTEN NOW', style: TextStyle(fontSize: 9.5, letterSpacing: 1.8, fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(t.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, height: 1.1, fontWeight: FontWeight.w900, letterSpacing: -0.4)),
+                  const SizedBox(height: 3),
+                  Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: Colors.white.withAlpha(190))),
+                ]),
+              ),
+              Positioned(
+                right: 16,
+                bottom: 16,
+                child: Container(
+                  width: 54,
+                  height: 54,
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                  child: const FaIcon(Fa.play_arrow_rounded, size: 32, color: Color(0xFF0B0B10)),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _title(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 28, 20, 12),
+        child: Row(children: [
+          Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: -0.6))),
         ]),
       );
 
   /// "Quick picks" with Play all and two arrows to flip between the pages.
   Widget _quickHeader(List<YtTrack> tracks) {
     final pages = (tracks.length / _quickRows).ceil();
-    Widget arrow(IconData icon, bool enabled, VoidCallback go) => Material(
+    Widget arrow(FaIconData icon, bool enabled, VoidCallback go) => Material(
           color: Colors.transparent,
           child: Ink(
             width: 36,
@@ -780,30 +817,20 @@ class _HomeScreenState extends State<HomeScreen> {
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: enabled ? go : null,
-              child: Icon(icon, size: 20, color: Colors.white.withAlpha(enabled ? 220 : 70)),
+              child: FaIcon(icon, size: 20, color: Colors.white.withAlpha(enabled ? 220 : 70)),
             ),
           ),
         );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 28, 14, 12),
+      padding: const EdgeInsets.fromLTRB(20, 26, 14, 10),
       child: Row(children: [
-        Container(
-          width: 4,
-          height: 22,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(3),
-            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [lighter(_accent), _accent]),
-            boxShadow: [BoxShadow(color: _accent.withAlpha(140), blurRadius: 10, spreadRadius: -2)],
-          ),
-        ),
-        const SizedBox(width: 10),
-        const Expanded(child: Text('Quick picks', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.5))),
-        Cta(label: 'Play all', icon: Icons.play_arrow_rounded, accent: _accent, ghost: true, compact: true, onTap: () => _player.playFrom(tracks, 0)),
+        const Expanded(child: Text('Quick picks', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: -0.6))),
+        Cta(label: 'Play all', icon: Fa.play_arrow_rounded, accent: _accent, ghost: true, compact: true, onTap: () => _player.playFrom(tracks, 0)),
         if (pages > 1) ...[
           const SizedBox(width: 8),
-          arrow(Icons.chevron_left_rounded, _quickPage > 0, () => _quickCtl.previousPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic)),
+          arrow(Fa.chevron_left_rounded, _quickPage > 0, () => _quickCtl.previousPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic)),
           const SizedBox(width: 6),
-          arrow(Icons.chevron_right_rounded, _quickPage < pages - 1, () => _quickCtl.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic)),
+          arrow(Fa.chevron_right_rounded, _quickPage < pages - 1, () => _quickCtl.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic)),
         ],
       ]),
     );
@@ -831,11 +858,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(26),
+                    borderRadius: BorderRadius.circular(22),
                     child: Material(
                       color: Colors.transparent,
                       child: Ink(
-                        decoration: glass(radius: 26),
+                        decoration: BoxDecoration(color: Colors.white.withAlpha(12), borderRadius: BorderRadius.circular(22)),
                         child: Column(children: <Widget>[
                           for (var i = from; i < to; i++) ...[
                             if (i > from) Divider(height: 1, indent: 78, endIndent: 14, color: Colors.white.withAlpha(16)),
@@ -880,7 +907,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Padding(
           padding: const EdgeInsets.only(left: 12, right: 4),
           child: Row(children: <Widget>[
-            _cover(t.thumbnail ?? '', 52, radius: 14),
+            _cover(t.thumbnail ?? '', 52, radius: 10),
             const SizedBox(width: 14),
             Expanded(
               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
@@ -895,7 +922,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
             ),
             if (on) Padding(padding: const EdgeInsets.only(right: 6), child: EqBars(playing: true, color: lighter(_accent), height: 16)),
-            IconButton(tooltip: 'Add to a playlist', icon: Icon(Icons.playlist_add_rounded, color: Colors.white.withAlpha(170)), onPressed: () => showAddToPlaylist(context, t, _accent)),
+            IconButton(tooltip: 'Add to a playlist', icon: FaIcon(Fa.playlist_add_rounded, color: Colors.white.withAlpha(170)), onPressed: () => showAddToPlaylist(context, t, _accent)),
           ]),
         ),
       ),
@@ -942,11 +969,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 margin: const EdgeInsets.symmetric(horizontal: 6),
                 child: Column(children: <Widget>[
                   Container(
-                    padding: const EdgeInsets.all(3),
+                    padding: const EdgeInsets.all(2),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [lighter(_accent), _accent, darker(_accent, 0.3)]),
-                      boxShadow: [BoxShadow(color: _accent.withAlpha(110), blurRadius: 24, offset: const Offset(0, 10), spreadRadius: -8)],
                     ),
                     child: Container(
                       padding: const EdgeInsets.all(3),
@@ -1008,15 +1034,15 @@ class _HomeScreenState extends State<HomeScreen> {
             Container(
               decoration: BoxDecoration(
                 shape: isArtist ? BoxShape.circle : BoxShape.rectangle,
-                borderRadius: isArtist ? null : BorderRadius.circular(22),
+                borderRadius: isArtist ? null : BorderRadius.circular(18),
                 boxShadow: [BoxShadow(color: Colors.black.withAlpha(120), blurRadius: 20, offset: const Offset(0, 12), spreadRadius: -8)],
               ),
               foregroundDecoration: BoxDecoration(
                 shape: isArtist ? BoxShape.circle : BoxShape.rectangle,
-                borderRadius: isArtist ? null : BorderRadius.circular(22),
-                border: Border.all(color: Colors.white.withAlpha(30)),
+                borderRadius: isArtist ? null : BorderRadius.circular(18),
+                border: Border.all(color: Colors.white.withAlpha(22)),
               ),
-              child: _cover(_thumbOf(item), size, radius: 22, circle: isArtist),
+              child: _cover(_thumbOf(item), size, radius: 18, circle: isArtist),
             ),
             if (!isArtist)
               Positioned(
@@ -1025,17 +1051,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Container(
                   width: 34,
                   height: 34,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [lighter(_accent), _accent]),
-                    boxShadow: [BoxShadow(color: _accent.withAlpha(150), blurRadius: 14, spreadRadius: -3)],
-                  ),
-                  child: Icon(songLike ? Icons.play_arrow_rounded : Icons.arrow_forward_rounded, size: 20, color: const Color(0xFF0B0B10)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.black.withAlpha(150), border: Border.all(color: Colors.white.withAlpha(40))),
+                  child: FaIcon(songLike ? Fa.play_arrow_rounded : Fa.arrow_forward_rounded, size: 20, color: Colors.white),
                 ),
               ),
           ]),
           const SizedBox(height: 11),
-          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: isArtist ? TextAlign.center : TextAlign.start, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: isArtist ? TextAlign.center : TextAlign.start, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
           const SizedBox(height: 3),
           Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: songLike ? 12.5 : 9.5, letterSpacing: songLike ? 0 : 2.2, fontWeight: songLike ? FontWeight.w400 : FontWeight.w700, color: Colors.white.withAlpha(songLike ? 150 : 105))),
         ]),
@@ -1115,7 +1137,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_loading && results.isEmpty) return const Center(child: CircularProgressIndicator());
     if (results.isEmpty) return const Center(child: Text('No results found', style: TextStyle(color: Colors.white54)));
     return ListView.builder(
-      padding: const EdgeInsets.only(top: 4, bottom: 16),
+      padding: const EdgeInsets.only(top: 4, bottom: 190),
       itemCount: results.length,
       itemBuilder: (_, int i) => _row(results[i]),
     );
@@ -1128,7 +1150,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final open = _openList == null ? null : YtPlaylists.shared.byId(_openList!);
         if (open != null) return _playlistDetail(open);
         final lists = YtPlaylists.shared.lists;
-        return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), children: [
+        return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 190), children: [
           Material(
             color: Colors.transparent,
             child: Ink(
@@ -1145,7 +1167,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Row(children: [
-                    Container(width: 44, height: 44, decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [lighter(_accent), _accent])), child: const Icon(Icons.add_rounded, color: Color(0xFF0B0B10))),
+                    Container(width: 44, height: 44, decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [lighter(_accent), _accent])), child: const FaIcon(Fa.add_rounded, color: Color(0xFF0B0B10))),
                     const SizedBox(width: 14),
                     const Text('New playlist', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                   ]),
@@ -1167,13 +1189,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(10),
                       child: Row(children: [
-                        p.tracks.isEmpty ? Container(width: 56, height: 56, decoration: BoxDecoration(color: Colors.white.withAlpha(16), borderRadius: BorderRadius.circular(12)), child: Icon(Icons.queue_music_rounded, color: Colors.white.withAlpha(120))) : _cover(p.tracks.first.thumbnail ?? '', 56),
+                        p.tracks.isEmpty ? Container(width: 56, height: 56, decoration: BoxDecoration(color: Colors.white.withAlpha(16), borderRadius: BorderRadius.circular(12)), child: FaIcon(Fa.queue_music_rounded, color: Colors.white.withAlpha(120))) : _cover(p.tracks.first.thumbnail ?? '', 56),
                         const SizedBox(width: 12),
                         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                           Text('${p.tracks.length} songs', style: TextStyle(fontSize: 12.5, color: Colors.white.withAlpha(130))),
                         ])),
-                        Icon(Icons.chevron_right_rounded, color: Colors.white.withAlpha(130)),
+                        FaIcon(Fa.chevron_right_rounded, color: Colors.white.withAlpha(130)),
                       ]),
                     ),
                   ),
@@ -1186,12 +1208,26 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _playlistDetail(YtPlaylist p) {
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 190), children: [
       Row(children: [
         Expanded(child: Text(p.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
-        IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async { await YtPlaylists.shared.delete(p.id); if (mounted) setState(() => _openList = null); }),
+        IconButton(icon: const FaIcon(Fa.delete_outline), onPressed: () async { await YtPlaylists.shared.delete(p.id); if (mounted) setState(() => _openList = null); }),
       ]),
-      const SizedBox(height: 10),
+      Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Text('${p.tracks.length} songs', style: TextStyle(fontSize: 13, color: Colors.white.withAlpha(130))),
+      ),
+      const SizedBox(height: 12),
+      Wrap(spacing: 12, runSpacing: 12, children: [
+        Cta(label: 'Play', icon: Fa.play_arrow_rounded, accent: _accent, onTap: p.tracks.isEmpty ? null : () => _player.playFrom(p.tracks, 0)),
+        Cta(label: 'Shuffle', icon: Fa.shuffle_rounded, accent: _accent, ghost: true, onTap: p.tracks.isEmpty ? null : () => _player.playFrom(p.tracks, 0, shuffle: true)),
+      ]),
+      const SizedBox(height: 12),
+      if (p.tracks.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 28),
+          child: Center(child: Text('No songs yet. Use the + on a song to add it here.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withAlpha(120)))),
+        ),
       for (var i = 0; i < p.tracks.length; i++)
         _row(p.tracks[i]),
     ]);
@@ -1208,11 +1244,11 @@ class _HomeScreenState extends State<HomeScreen> {
       content = Column(children: [
         _header(),
         _searchBox(),
-        Expanded(child: SingleChildScrollView(child: _suggestPanel())),
+        Expanded(child: SingleChildScrollView(padding: const EdgeInsets.only(bottom: 190), child: _suggestPanel())),
       ]);
     } else if (typing) {
       content = ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.only(bottom: 190),
         children: [_header(), _searchBox(), _suggestPanel()],
       );
     } else if (_mode == 2 || _searched) {
@@ -1225,18 +1261,29 @@ class _HomeScreenState extends State<HomeScreen> {
       ]);
     } else {
       content = ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.only(bottom: 190),
         children: [_header(), _searchBox(), _modeBar(), ..._homeFeed()],
       );
     }
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: SafeArea(
-        child: Column(children: [
-          Expanded(child: content),
-          _HomeMini(accent: _accent, cover: _cover),
-        ]),
-      ),
+      body: Stack(children: [
+        // The feed runs the full height, behind the mini player and the
+        // nav bar — exactly like the Library, where the track list scrolls
+        // behind its translucent bottom bars (user reference, 2026-11-30).
+        SafeArea(bottom: false, child: content),
+        // The mini player FLOATS over the feed instead of sitting in a
+        // Column on an empty backdrop (where its translucency had nothing
+        // to show and read as "blur"). Its bottom offset is computed from
+        // the real view padding plus the known nav bar height, so the gap
+        // above the nav pill stays exactly 8 dp — see _HomeMini.bottomPad.
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: _HomeMini(accent: _accent, cover: _cover, bottomPad: MediaQuery.of(context).viewPadding.bottom + kOrbitNavBarHeight + 6),
+        ),
+      ]),
     );
   }
 }
@@ -1291,7 +1338,13 @@ class _SpinState extends State<_Spin> with SingleTickerProviderStateMixin {
 class _HomeMini extends StatelessWidget {
   final Color accent;
   final Widget Function(String url, double size, {double radius, bool circle}) cover;
-  const _HomeMini({required this.accent, required this.cover});
+
+  /// Space below the bar. On the Home tab the caller passes
+  /// viewPadding + nav bar height + 6, so the bar sits exactly 8 dp above
+  /// the nav pill like the Library mini player. Standalone pages (list
+  /// pages) keep the default and rely on their own SafeArea.
+  final double bottomPad;
+  const _HomeMini({required this.accent, required this.cover, this.bottomPad = 6});
 
   @override
   Widget build(BuildContext context) {
@@ -1302,8 +1355,17 @@ class _HomeMini extends StatelessWidget {
         if (t == null) return const SizedBox.shrink();
         final p = ap.player;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-          child: StreamBuilder<PlayerState>(
+          // Width only (user decision, 2026-11-30): match the nav bar width
+          // like every other tab — 24 dp side margins, 400 dp cap, centred.
+          // The design itself (glass, radius 30, spinning cover, progress
+          // ring) is the user's original and stays untouched; an earlier
+          // attempt that also restyled it was reverted at their request.
+          padding: EdgeInsets.fromLTRB(24, 4, 24, bottomPad),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: StreamBuilder<PlayerState>(
             stream: p.playerStateStream,
             builder: (BuildContext context, AsyncSnapshot<PlayerState> snap) {
               final st = snap.data;
@@ -1337,7 +1399,7 @@ class _HomeMini extends StatelessWidget {
                               Text(busy ? 'LOADING…' : t.artist.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, letterSpacing: 1.8, fontWeight: FontWeight.w700, color: Colors.white.withAlpha(125))),
                             ]),
                           ),
-                          IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.skip_previous_rounded), onPressed: () => ap.previous()),
+                          IconButton(visualDensity: VisualDensity.compact, icon: const FaIcon(Fa.skip_previous_rounded), onPressed: () => ap.previous()),
                           StreamBuilder<Duration>(
                             stream: p.positionStream,
                             builder: (BuildContext context, AsyncSnapshot<Duration> ps) {
@@ -1364,7 +1426,7 @@ class _HomeMini extends StatelessWidget {
                                         onTap: busy ? null : () => on ? ap.pause() : ap.resume(),
                                         child: busy
                                             ? const Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF0B0B10)))
-                                            : Icon(on ? Icons.pause_rounded : Icons.play_arrow_rounded, color: const Color(0xFF0B0B10), size: 26),
+                                            : FaIcon(on ? Fa.pause_rounded : Fa.play_arrow_rounded, color: const Color(0xFF0B0B10), size: 26),
                                       ),
                                     ),
                                   ),
@@ -1372,7 +1434,7 @@ class _HomeMini extends StatelessWidget {
                               );
                             },
                           ),
-                          IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.skip_next_rounded), onPressed: () => ap.next()),
+                          IconButton(visualDensity: VisualDensity.compact, icon: const FaIcon(Fa.skip_next_rounded), onPressed: () => ap.next()),
                         ]),
                       ),
                     ),
@@ -1380,6 +1442,8 @@ class _HomeMini extends StatelessWidget {
                 ),
               );
             },
+          ),
+            ),
           ),
         );
       },
@@ -1394,7 +1458,7 @@ String _hi(String url, [int px = 544]) {
 
 Widget _cover(String url, double size, {double radius = 12, bool circle = false}) {
   final big = _hi(url);
-  Widget holder() => Container(width: size, height: size, color: Colors.white.withAlpha(20), child: Icon(Icons.music_note_rounded, color: Colors.white.withAlpha(110), size: size * 0.32));
+  Widget holder() => Container(width: size, height: size, color: Colors.white.withAlpha(20), child: FaIcon(Fa.music_note_rounded, color: Colors.white.withAlpha(110), size: size * 0.32));
   Widget pic = url.isEmpty ? holder() : Image.network(big, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (BuildContext _, Object __, StackTrace? ___) => big == url ? holder() : Image.network(url, width: size, height: size, fit: BoxFit.cover, errorBuilder: (BuildContext _, Object __, StackTrace? ___) => holder()));
   return circle ? ClipOval(child: pic) : ClipRRect(borderRadius: BorderRadius.circular(radius), child: pic);
 }
@@ -1446,7 +1510,7 @@ class _ListPageState extends State<_ListPage> {
           padding: const EdgeInsets.fromLTRB(12, 8, 0, 0),
           child: Container(
             decoration: darkPill(),
-            child: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).pop()),
+            child: IconButton(icon: const FaIcon(Fa.arrow_back_rounded), onPressed: () => Navigator.of(context).pop()),
           ),
         ),
       ),
@@ -1473,8 +1537,8 @@ class _ListPageState extends State<_ListPage> {
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
           child: Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
-            InfoChip(icon: Icons.music_note_rounded, label: '${tracks.length} songs'),
-            if (_data.approximate) const InfoChip(icon: Icons.auto_awesome_rounded, label: 'Songs that match'),
+            InfoChip(icon: Fa.music_note_rounded, label: '${tracks.length} songs'),
+            if (_data.approximate) const InfoChip(icon: Fa.auto_awesome_rounded, label: 'Songs that match'),
           ]),
         ),
     ];
@@ -1485,19 +1549,19 @@ class _ListPageState extends State<_ListPage> {
       kids.add(Padding(
         padding: const EdgeInsets.fromLTRB(32, 30, 32, 0),
         child: Column(children: <Widget>[
-          Icon(Icons.music_off_rounded, size: 46, color: Colors.white.withAlpha(110)),
+          FaIcon(Fa.music_off_rounded, size: 46, color: Colors.white.withAlpha(110)),
           const SizedBox(height: 12),
           Text(_error != null ? 'Could not open this list' : 'No songs found', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 18),
-          Cta(label: 'Try again', icon: Icons.refresh_rounded, accent: accent, onTap: _go),
+          Cta(label: 'Try again', icon: Fa.refresh_rounded, accent: accent, onTap: _go),
         ]),
       ));
     } else {
       kids.add(Padding(
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
         child: Wrap(alignment: WrapAlignment.center, spacing: 12, runSpacing: 12, children: [
-          Cta(label: 'Play', icon: Icons.play_arrow_rounded, accent: accent, onTap: () => AthanaPlayer.shared.playFrom(tracks, 0)),
-          Cta(label: 'Shuffle', icon: Icons.shuffle_rounded, accent: accent, ghost: true, onTap: () => AthanaPlayer.shared.playFrom(tracks, 0, shuffle: true)),
+          Cta(label: 'Play', icon: Fa.play_arrow_rounded, accent: accent, onTap: () => AthanaPlayer.shared.playFrom(tracks, 0)),
+          Cta(label: 'Shuffle', icon: Fa.shuffle_rounded, accent: accent, ghost: true, onTap: () => AthanaPlayer.shared.playFrom(tracks, 0, shuffle: true)),
         ]),
       ));
       kids.add(Padding(
@@ -1553,7 +1617,7 @@ class _ListPageState extends State<_ListPage> {
             Text(len.isEmpty ? t.artist : '${t.artist} · $len', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: Colors.white.withAlpha(140))),
           ])),
           if (on) Padding(padding: const EdgeInsets.only(right: 6), child: EqBars(playing: true, color: lighter(widget.accent), height: 16)),
-          IconButton(tooltip: 'Add to a playlist', icon: Icon(Icons.playlist_add_rounded, color: Colors.white.withAlpha(170)), onPressed: () => showAddToPlaylist(context, t, widget.accent)),
+          IconButton(tooltip: 'Add to a playlist', icon: FaIcon(Fa.playlist_add_rounded, color: Colors.white.withAlpha(170)), onPressed: () => showAddToPlaylist(context, t, widget.accent)),
         ]),
       ),
     );

@@ -2,9 +2,33 @@ import 'package:flutter/material.dart';
 
 import 'app_state.dart';
 import 'design.dart';
+import 'fa.dart';
 
 /// What each version added. The newest is first.
 const List<(String, String, List<String>)> kChangelog = [
+  (
+    '2.2.0',
+    'A new look, from the Library to YouTube',
+    [
+      'Google Drive songs now stream straight from Google — no download first — and keep playing even when Android has forgotten the folder permission. Sign in once in Settings → Music library.',
+      'Your Drive library fills itself in: opening Athana quietly reads the tags and covers of your Drive songs in the background, so All Songs shows real titles instead of file names.',
+      'Edit Song now writes title, artist, album and more into the song file itself (FLAC, MP3, AIFF, WAV, M4A, OGG), so other music apps see the change too.',
+      'Lyrics from more places: QQ Music joins LRCLIB, NetEase and Lyrica, a search no longer stops at the first empty source, and romaji now comes from the provider itself where available. Umamusume Wiki lyrics are back for character songs.',
+      'A new app icon: a white note on a dark vinyl disc.',
+      'A new bottom bar: a small orbit-style bar in the middle of the screen with Home, Library and Playing. It is see-through, so your wallpaper or glow shows underneath, and every screen runs beneath it with no dark strip.',
+      'Settings, redesigned like Apple Music: a big title that shrinks as you scroll, coloured icons, and your options in rounded groups. The Support card is still in About.',
+      'Every icon in the app is now Font Awesome, so they all look like one family.',
+      'Athana is portrait only now, so the screen no longer turns sideways by accident.',
+      'YouTube player in the orbital style: a turning record with a progress ring you can tap or drag, a circle for the next song, and Orbital and Lyrics tabs, the same as the main player.',
+      'A merged deck: the waveform with the play, jump 10 seconds, previous and next buttons sitting right on it. It is in the YouTube player, and in the main player on the Lyrics and ID3 & Lab tabs, with shuffle and repeat in its corners.',
+      'ID3 & Lab shows much more: the cover (where it came from, its size in pixels and in KB), every tag, the audio format, bit depth, sample rate and average bitrate, the file, and how often you played it. Edit Tags is one tap away.',
+      'The Queue tab is gone from the player. The NEXT bar under the controls opens the queue, so there is only one queue.',
+      'Lyrics only blur the other lines when the lyrics are synced. Plain lyrics stay sharp and easy to read.',
+      'Listening Stats, in the Library menu: your plays, listening time and top songs, artists and albums for the week, month, year or all time, with a chart of your activity. It is all counted on your phone.',
+      'Library menu: moons that travel around the buttons, with a richer glow.',
+      'Fixed: AIFF and WAV songs with ID3 tags (version 2.2) now show their cover and details. Athana reads the tags of your songs once more after this update so they appear.',
+    ],
+  ),
   (
     '2.1.3',
     'Athana\'s own audio, ready to use',
@@ -84,12 +108,12 @@ Future<void> showWelcome(BuildContext context, AppState s) {
     context: context,
     barrierDismissible: false,
     builder: (BuildContext d) => AlertDialog(
-      icon: Icon(Icons.headphones_rounded, size: 34, color: lighter(accent)),
+      icon: FaIcon(Fa.headphones_rounded, size: 34, color: lighter(accent)),
       title: const Text('Thank you for downloading Athana Melody', textAlign: TextAlign.center),
       content: SizedBox(
         width: double.maxFinite,
         child: ListView(shrinkWrap: true, children: [
-          Text('Athana plays every kind of song file, from MP3 to FLAC. It is free, with no ads, no account and no tracking, and your music never leaves your phone.', style: body()),
+          Text('Athana plays every kind of song file, from MP3 to FLAC. It is free, with no ads and no tracking, and your music never leaves your phone. Athana has no account of its own — signing in with Google is optional, only for streaming songs from Drive.', style: body()),
           const SizedBox(height: 12),
           Text('To start, open the Library and add songs from your phone or from a Google Drive folder. Lossless files such as FLAC, WAV and AIFF play at their full quality.', style: body()),
           const SizedBox(height: 12),

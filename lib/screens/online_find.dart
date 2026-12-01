@@ -7,6 +7,7 @@ import '../design.dart';
 import '../models.dart';
 import '../musicbrainz.dart';
 import '../widgets.dart';
+import '../fa.dart';
 
 /// "Find cover and tags online": looks the song up on MusicBrainz, lets you pick the right match and see it,
 /// then saves the cover, title, artist, album and year on this phone. Returns true when something was saved.
@@ -80,6 +81,10 @@ class _FindSheetState extends State<_FindSheet> {
             : '';
       });
     } catch (e) {
+      // The real error goes to the debug console, so a run from the IDE shows
+      // exactly what failed (DNS, permission, TLS…) instead of the UI's
+      // friendly one-liner.
+      debugPrint('[musicbrainz] search failed: $e');
       if (!mounted) return;
       setState(() => _msg = e is String ? e : 'Could not reach MusicBrainz. Check your internet connection.');
     } finally {
@@ -141,7 +146,7 @@ class _FindSheetState extends State<_FindSheet> {
         padding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
         child: Row(children: [
           Expanded(child: Text('FIND COVER AND TAGS', style: TextStyle(fontSize: 12, letterSpacing: 3, fontWeight: FontWeight.w800, color: Colors.white.withAlpha(128)))),
-          IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop(false)),
+          IconButton(icon: const FaIcon(Fa.close_rounded), onPressed: () => Navigator.of(context).pop(false)),
         ]),
       ),
       if (h == null) ...[
@@ -170,7 +175,7 @@ class _FindSheetState extends State<_FindSheet> {
               return ListTile(
                 title: Text(x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withAlpha(130))),
-                trailing: Icon(Icons.chevron_right_rounded, color: Colors.white.withAlpha(100)),
+                trailing: FaIcon(Fa.chevron_right_rounded, color: Colors.white.withAlpha(100)),
                 onTap: () => _choose(x),
               );
             },

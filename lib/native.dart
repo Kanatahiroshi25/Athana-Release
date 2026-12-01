@@ -42,30 +42,59 @@ class Native {
   static Future<void> releaseTree(String tree) => _m.invokeMethod<void>('releaseTree', {'tree': tree});
 
   /// Title, artist, album, length and a small cover file for one song.
-  static Future<Map<String, dynamic>> meta(Track t) async {
-    final dynamic r = await _m.invokeMethod<dynamic>('meta', {'uri': t.uri, 'name': t.name, 'folderArt': t.folderArt});
+  /// With a Drive file id and token, the tags are read through the Drive API
+  /// by ranges instead of through the song's content link.
+  static Future<Map<String, dynamic>> meta(Track t, {String driveId = '', String driveToken = ''}) async {
+    final dynamic r = await _m.invokeMethod<dynamic>('meta', {
+      'uri': t.uri,
+      'name': t.name,
+      'folderArt': t.folderArt,
+      if (driveId.isNotEmpty) 'driveId': driveId,
+      if (driveToken.isNotEmpty) 'driveToken': driveToken,
+    });
     return r == null ? <String, dynamic>{} : Map<String, dynamic>.from(r as Map);
   }
 
-  static Future<void> play(int token, Track t) => _m.invokeMethod<void>('play', {
-        'token': token,
-        'uri': t.uri,
-        'name': t.name,
-        'title': t.title,
-        'artist': t.artist,
-        'album': t.album,
-        'art': t.art ?? '',
-        'aiff': t.isAiff,
-      });
+  /// Writes tags INTO the file itself (FLAC / MP3 / AIFF / WAV), so the edit is
+  /// permanent and visible in every app. [fields] keys: title, artist, album,
+  /// albumArtist, genre, year, composer, track — an empty value deletes that
+  /// tag. [cover] replaces the embedded picture; [clearCover] removes it.
+  /// Answers {'ok': true} or {'ok': false, 'error': 'noperm'|'unsupported'|'io'}.
+  static Future<Map<String, dynamic>> writeTags(Track t, Map<String, String> fields, {Uint8List? cover, bool clearCover = false}) async {
+    final dynamic r = await _m.invokeMethod<dynamic>('writeTags', {
+      'uri': t.uri,
+      'name': t.name,
+      'fields': fields,
+      if (cover != null) 'cover': cover,
+      'clearCover': clearCover,
+    });
+    return r == null ? <String, dynamic>{'ok': false, 'error': 'io'} : Map<String, dynamic>.from(r as Map);
+  }
+
+  static Future<void> play(int token, Track t, {String driveId = '', String driveToken = ''}) => _m.invokeMethod<void>('play', {
+    'token': token,
+    'uri': t.uri,
+    'name': t.name,
+    'title': t.title,
+    'artist': t.artist,
+    'album': t.album,
+    'art': t.art ?? '',
+    'aiff': t.isAiff,
+    // Drive streaming (see drive.dart): when both are present and no local
+    // copy exists, the player streams the file from Google instead of
+    // reading the content:// link (which the Drive provider downloads).
+    if (driveId.isNotEmpty) 'driveId': driveId,
+    if (driveToken.isNotEmpty) 'driveToken': driveToken,
+  });
 
   /// Updates the title, artist and cover shown in the notification, without restarting the song.
   static Future<void> updateInfo(Track t) => _m.invokeMethod<void>('updateMeta', {
-        'uri': t.uri,
-        'title': t.title,
-        'artist': t.artist,
-        'album': t.album,
-        'art': t.art ?? '',
-      });
+    'uri': t.uri,
+    'title': t.title,
+    'artist': t.artist,
+    'album': t.album,
+    'art': t.art ?? '',
+  });
 
   // Offline copies of cloud songs (Google Drive and similar). Each song is saved once, in the background.
   static Future<bool> offlineStart(List<Map<String, String>> items, bool wifiOnly, {bool force = false, int limit = 0}) async =>

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'fa.dart';
 
 /// The answer of the Hi-Res check, worked out from the numbers that "Analyse song" measures.
 /// [level] is real (true Hi-Res), upsampled (the music stops far below the top of the file's range) or padded (16-bit music in a bigger file).
@@ -43,7 +44,7 @@ class HiResBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
       ),
       child: const Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.verified_rounded, size: 13, color: Color(0xFF2A1700)),
+        FaIcon(Fa.verified_rounded, size: 13, color: Color(0xFF2A1700)),
         SizedBox(width: 4),
         Text('HI-RES', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, letterSpacing: 1.0, color: Color(0xFF2A1700))),
       ]),

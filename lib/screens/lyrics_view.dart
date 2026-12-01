@@ -11,6 +11,7 @@ import '../lyrics.dart';
 import '../models.dart';
 import '../native.dart';
 import '../widgets.dart';
+import '../fa.dart';
 
 /// The lyrics of the current song, in the Apple Music style: the line that is being
 /// sung fills in word by word, lines that were sung stay a medium grey, and lines
@@ -164,14 +165,14 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
   }
 
   /// What the picker shows for the kind of timing a result has.
-  (String, IconData) _kindBadge(String kind) {
+  (String, FaIconData) _kindBadge(String kind) {
     switch (kind) {
       case 'word':
-        return ('word by word', Icons.graphic_eq_rounded);
+        return ('word by word', Fa.graphic_eq_rounded);
       case 'line':
-        return ('synced', Icons.timer_rounded);
+        return ('synced', Fa.timer_rounded);
       default:
-        return ('plain text', Icons.notes_rounded);
+        return ('plain text', Fa.notes_rounded);
     }
   }
 
@@ -296,20 +297,20 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
           IconButton(
             tooltip: 'Translate to ${lyr.trName}',
             visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.translate_rounded, size: 20, color: p.lyrTr ? on : off),
+            icon: FaIcon(Fa.translate_rounded, size: 20, color: p.lyrTr ? on : off),
             onPressed: _toggleTr,
           ),
           if (d.jp)
             IconButton(
               tooltip: 'Romaji',
               visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.abc_rounded, size: 26, color: p.lyrRo ? on : off),
+              icon: FaIcon(Fa.abc_rounded, size: 26, color: p.lyrRo ? on : off),
               onPressed: _toggleRo,
             ),
         ],
         PopupMenuButton<String>(
           tooltip: 'More',
-          icon: Icon(Icons.more_vert_rounded, size: 20, color: off),
+          icon: FaIcon(Fa.more_vert_rounded, size: 20, color: off),
           onSelected: (String v) {
             switch (v) {
               case 'edit':
@@ -358,7 +359,7 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
         child: loading
             ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5))
             : Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.lyrics_outlined, size: 40, color: Colors.white.withAlpha(70)),
+          FaIcon(Fa.lyrics_outlined, size: 40, color: Colors.white.withAlpha(70)),
           const SizedBox(height: 10),
           const Text('Lyrics not available', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
@@ -372,10 +373,10 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
             if (lyr.lyricsNetOk)
               FilledButton.icon(
                 onPressed: lyr.busy ? null : () => _searchEverywhere(),
-                icon: const Icon(Icons.search_rounded, size: 18),
+                icon: const FaIcon(Fa.search_rounded, size: 18),
                 label: const Text('Search everywhere'),
               ),
-            OutlinedButton.icon(onPressed: _edit, icon: const Icon(Icons.content_paste_rounded, size: 18), label: const Text('Paste lyrics')),
+            OutlinedButton.icon(onPressed: _edit, icon: const FaIcon(Fa.content_paste_rounded, size: 18), label: const Text('Paste lyrics')),
             if (lyr.lyricsNetOk) TextButton(onPressed: lyr.busy ? null : _search, child: const Text('By your own words…')),
           ]),
           if (lyr.note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(lyr.note, style: TextStyle(fontSize: 12.5, color: Colors.white.withAlpha(128)))),
@@ -422,7 +423,8 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
       );
 
       // 👇 NEW: Apple Music Style 3D Scale and Blur 👇
-      final blurSigma = isOn ? 0.0 : (i < _active ? 1.5 : 2.5);
+      // blur the other lines only when the lyrics are synced; plain lyrics stay sharp
+      final blurSigma = (!d.synced || isOn) ? 0.0 : (i < _active ? 1.5 : 2.5);
       final scale = isOn ? 1.06 : 1.0;
       final translateY = isOn ? -4.0 : 0.0;
 
@@ -435,10 +437,12 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
           curve: Curves.easeOutCubic,
           scale: scale,
           alignment: center ? Alignment.center : Alignment.centerLeft,
-          child: ImageFiltered(
-            imageFilter: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-            child: body,
-          ),
+          child: blurSigma == 0
+              ? body
+              : ImageFiltered(
+                  imageFilter: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+                  child: body,
+                ),
         ),
       );
       // 👆 ------------------------------------------ 👆
@@ -600,10 +604,10 @@ class _HitPicker extends StatelessWidget {
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(color: h.kind == 'word' ? lighter(accent).withAlpha(40) : Colors.white.withAlpha(14), borderRadius: BorderRadius.circular(12)),
-                  child: Icon(icon, size: 22, color: h.kind == 'word' ? lighter(accent) : Colors.white.withAlpha(160)),
+                  child: FaIcon(icon, size: 22, color: h.kind == 'word' ? lighter(accent) : Colors.white.withAlpha(160)),
                 ),
                 title: Text(h.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                subtitle: Text(h.sub.isEmpty ? h.source : '$h.sub · ${h.source}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: Colors.white.withAlpha(140))),
+                subtitle: Text(h.sub.isEmpty ? h.source : '${h.sub} · ${h.source}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: Colors.white.withAlpha(140))),
                 trailing: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(color: h.kind == 'word' ? lighter(accent).withAlpha(50) : Colors.white.withAlpha(20), borderRadius: BorderRadius.circular(20)),
@@ -713,11 +717,11 @@ class _LyricsPageState extends State<LyricsPage> {
     return Color.lerp(base, const Color(0xFF3A2F55), 0.35)!;
   }
 
-  Widget _round(IconData icon, VoidCallback? onTap) {
+  Widget _round(FaIconData icon, VoidCallback? onTap) {
     return Material(
       color: Colors.white.withAlpha(56),
       shape: const CircleBorder(),
-      child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 50, height: 50, child: Icon(icon, size: 26, color: Colors.white))),
+      child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 50, height: 50, child: FaIcon(icon, size: 26, color: Colors.white))),
     );
   }
 
@@ -757,7 +761,7 @@ class _LyricsPageState extends State<LyricsPage> {
                         ]),
                       ),
                       const SizedBox(width: 10),
-                      _round(Icons.close_rounded, () => Navigator.of(context).maybePop()),
+                      _round(Fa.close_rounded, () => Navigator.of(context).maybePop()),
                       const SizedBox(width: 10),
                       PopupMenuButton<String>(
                         tooltip: 'More',
@@ -806,7 +810,7 @@ class _LyricsPageState extends State<LyricsPage> {
                             width: 50,
                             height: 50,
                             decoration: BoxDecoration(color: Colors.white.withAlpha(56), shape: BoxShape.circle),
-                            child: const Icon(Icons.more_horiz_rounded, size: 26, color: Colors.white),
+                            child: const FaIcon(Fa.more_horiz_rounded, size: 26, color: Colors.white),
                           ),
                         ),
                       ),
@@ -869,11 +873,11 @@ class _LyricsPageState extends State<LyricsPage> {
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        IconButton(iconSize: 54, color: Colors.white, icon: const Icon(Icons.fast_rewind_rounded), onPressed: s.prev),
+        IconButton(iconSize: 54, color: Colors.white, icon: const FaIcon(Fa.fast_rewind_rounded), onPressed: s.prev),
         const SizedBox(width: 34),
-        IconButton(iconSize: 72, color: Colors.white, icon: Icon(s.playing ? Icons.pause_rounded : Icons.play_arrow_rounded), onPressed: s.togglePlay),
+        IconButton(iconSize: 72, color: Colors.white, icon: FaIcon(s.playing ? Fa.pause_rounded : Fa.play_arrow_rounded), onPressed: s.togglePlay),
         const SizedBox(width: 34),
-        IconButton(iconSize: 54, color: Colors.white, icon: const Icon(Icons.fast_forward_rounded), onPressed: s.next),
+        IconButton(iconSize: 54, color: Colors.white, icon: const FaIcon(Fa.fast_forward_rounded), onPressed: s.next),
       ]),
     );
   }
@@ -888,7 +892,7 @@ class _LyricsPageState extends State<LyricsPage> {
             await Native.volume(0);
             _readVolume();
           },
-          child: Icon(_vol == 0 ? Icons.volume_off_rounded : Icons.volume_mute_rounded, size: 24, color: Colors.white.withAlpha(165)),
+          child: FaIcon(_vol == 0 ? Fa.volume_off_rounded : Fa.volume_mute_rounded, size: 24, color: Colors.white.withAlpha(165)),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -903,7 +907,7 @@ class _LyricsPageState extends State<LyricsPage> {
           ),
         ),
         const SizedBox(width: 12),
-        Icon(Icons.volume_up_rounded, size: 24, color: Colors.white.withAlpha(165)),
+        FaIcon(Fa.volume_up_rounded, size: 24, color: Colors.white.withAlpha(165)),
       ]),
     );
   }

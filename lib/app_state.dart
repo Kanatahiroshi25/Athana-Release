@@ -9,12 +9,18 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, Wi
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'design.dart';
+import 'drive.dart';
 import 'eq_presets.dart';
 import 'lyrics.dart';
 import 'models.dart';
 import 'native.dart';
+import 'stats.dart';
 
-const String kVersion = '2.1.3';
+typedef JsonMap = Map<String, dynamic>;
+typedef StrMap = Map<String, String>;
+typedef DoubleList = List<double>;
+
+const String kVersion = '2.2.0';
 const List<int> kAccents = [0xFF9682FF, 0xFFFF6996, 0xFF46AAFF, 0xFF3CD7AA, 0xFFFFAA3C, 0xFFEB4646];
 const List<String> kAccentNames = ['Violet', 'Rose', 'Ocean', 'Mint', 'Amber', 'Crimson'];
 
@@ -31,7 +37,6 @@ class Prefs {
   bool shuffleSaved = false;
   bool remain = false, swipe = true, haptic = false, cleanNum = true;
 
-
   int dataUsage = 1; // 0 = Low, 1 = Normal, 2 = High
   int networkMode = 1; // 0 = Always Allow, 1 = Ask, 2 = Wi-Fi Only
 
@@ -46,6 +51,7 @@ class Prefs {
   bool offlineWifi = true;
   bool hiresCheck = true;
   bool warmNext = true;
+  bool driveStream = true; // stream Drive songs from Google instead of downloading them first (needs a connected Google account)
   String dblTap = 'playpause';
   String lpress = 'more';
   String hs1 = 'playpause', hs2 = 'next', hs3 = 'prev';
@@ -76,11 +82,11 @@ class Prefs {
   int mixVol = 100;
   int mixCross = 0;
   bool autoOut = false;
-  Map<String, List<double>> myEq = <String, List<double>>{};
+  Map<String, DoubleList> myEq = <String, DoubleList>{};
   bool rgOn = false;
   int rgTarget = -18;
 
-  Map<String, dynamic> toJson() => {
+  JsonMap toJson() => {
     'accent': accent,
     'textScale': textScale,
     'compact': compact,
@@ -104,6 +110,7 @@ class Prefs {
     'autoRefresh': autoRefresh,
     'offlineWifi': offlineWifi,
     'warmNext': warmNext,
+    'driveStream': driveStream,
     'hiresCheck': hiresCheck,
     'fadeSec': fadeSec,
     'sleepFade': sleepFade,
@@ -163,7 +170,7 @@ class Prefs {
     'networkMode': networkMode,
   };
 
-  void load(Map<String, dynamic> j) {
+  void load(JsonMap j) {
     accent = _i(j['accent'], accent).clamp(0, kAccents.length - 1).toInt();
     textScale = _i(j['textScale'], textScale).clamp(85, 130).toInt();
     compact = _b(j['compact'], compact);
@@ -188,6 +195,7 @@ class Prefs {
     autoRefresh = _b(j['autoRefresh'], autoRefresh);
     offlineWifi = _b(j['offlineWifi'], offlineWifi);
     warmNext = _b(j['warmNext'], warmNext);
+    driveStream = _b(j['driveStream'], driveStream);
     hiresCheck = _b(j['hiresCheck'], hiresCheck);
     fadeSec = _i(j['fadeSec'], 0).clamp(0, 10).toInt();
     sleepFade = _i(j['sleepFade'], 10).clamp(0, 60).toInt();
@@ -220,7 +228,7 @@ class Prefs {
     eqStrength = st is num ? st.toDouble().clamp(50.0, 200.0).toDouble() : 100.0;
     final name = j['eqPreset'];
     eqPreset = name is String ? name : 'Flat';
-    final my = <String, List<double>>{};
+    final my = <String, DoubleList>{};
     final raw = j['myEq'];
     if (raw is Map) {
       raw.forEach((dynamic k, dynamic v) {
@@ -291,25 +299,24 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   int repeat = 0; // 0 off, 1 all, 2 one
   double speed = 1.0;
   String format = '';
-  int infoRate = 0, infoOut = 0; // sample rate of the song and of the device output (for the signal path)
+  int infoRate = 0, infoOut = 0;
   String infoMime = '';
-  bool infoOwn = false; // the song is being decoded by Athana's own FLAC decoder
-  bool infoBp = false; // Android's bit-perfect mixer is in use (the song reaches a USB DAC with no mixing or resampling)
-  int infoOwnOut = 0; // bit depth Athana's own audio output is delivering to the device (0 = the standard output is used)
+  bool infoOwn = false;
+  bool infoBp = false;
+  int infoOwnOut = 0;
   String? error;
-  // The Hi-Res check of the playing song: '' (not a Hi-Res file or switched off), 'wait', 'analysing', 'done' or 'failed'.
   String hrState = '';
-  Map<String, dynamic>? hrResult;
-  String hrWhy = ''; // why the check failed, for the card
-  final Set<String> _hrRetry = <String>{}; // songs whose check was cancelled and already tried again once
+  JsonMap? hrResult;
+  String hrWhy = '';
+  final Set<String> _hrRetry = <String>{};
   bool _hrBusy = false;
   int _hrRunId = 0;
   Timer? _hrTimer;
-  String normStatus = ''; // '', 'measuring', 'ready' or 'failed' (loudness normalisation, current song)
+  String normStatus = '';
   double normGain = 0;
   int sleepMinutes = 0;
   bool stopAfter = false;
-  String? message; // one-line status shown by the screens
+  String? message;
 
   List<Track> _base = <Track>[];
   bool _baseAll = true, _loaded = false, _metaRunning = false;
@@ -318,7 +325,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   SharedPreferences? _sp;
   SharedPreferences? get sp => _sp;
   late final LyricsController lyr = LyricsController(this);
-  StreamSubscription<Map<String, dynamic>>? _sub;
+  StreamSubscription<JsonMap>? _sub;
   List<Track>? _sortedCache;
 
   Track? get current => (index >= 0 && index < queue.length) ? queue[index] : null;
@@ -331,36 +338,34 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> init() async {
     final sp = await SharedPreferences.getInstance();
     _sp = sp;
+    ListenLog.load(sp);
     try {
       final s = sp.getString('athana_set');
-      if (s != null) prefs.load(Map<String, dynamic>.from(jsonDecode(s) as Map));
+      if (s != null) prefs.load(JsonMap.from(jsonDecode(s) as Map));
     } catch (_) {}
     try {
       final l = sp.getString('athana_lib');
       if (l != null) {
-        library = (jsonDecode(l) as List).map((dynamic e) => Track.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+        library = (jsonDecode(l) as List).map((dynamic e) => Track.fromJson(JsonMap.from(e as Map))).toList();
       }
     } catch (_) {}
     try {
       final f = sp.getString('athana_folders');
       if (f != null) {
-        folders = (jsonDecode(f) as List).map((dynamic e) => LinkedFolder.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+        folders = (jsonDecode(f) as List).map((dynamic e) => LinkedFolder.fromJson(JsonMap.from(e as Map))).toList();
       }
     } catch (_) {}
-    // Songs and folders from an earlier test build that could read a server address are dropped; Athana reads phone and Google Drive songs only.
     library.removeWhere((Track t) => t.uri.startsWith('http://') || t.uri.startsWith('https://'));
     folders.removeWhere((LinkedFolder f) => f.uri.startsWith('http://') || f.uri.startsWith('https://'));
-    // Version 3 of the song reader adds genre, year, composer, album artist, quality and AIFF/WAV tags, so read every song once more.
-    // Version 4 reads the sample rate and bit depth of FLAC songs on Android 11 and older.
-    if ((sp.getInt('athana_metav') ?? 0) < 4) {
+    if ((sp.getInt('athana_metav') ?? 0) < 7) {
       for (final t in library) {
         t.metaDone = false;
       }
-      await sp.setInt('athana_metav', 4);
+      await sp.setInt('athana_metav', 7);
     }
     try {
       final pl = sp.getString('athana_pl');
-      if (pl != null) playlists = (jsonDecode(pl) as List).map((dynamic e) => Playlist.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+      if (pl != null) playlists = (jsonDecode(pl) as List).map((dynamic e) => Playlist.fromJson(JsonMap.from(e as Map))).toList();
     } catch (_) {}
     _base = List<Track>.of(library);
     queue = List<Track>.of(library);
@@ -371,7 +376,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (queue.isNotEmpty) index = 0;
     _sub = Native.events.listen(_onEvent, onError: (Object _) {});
-    if (prefs.wallPath.isNotEmpty && !File(prefs.wallPath).existsSync()) prefs.wallPath = ''; // the picture is gone
+    if (prefs.wallPath.isNotEmpty && !File(prefs.wallPath).existsSync()) prefs.wallPath = '';
     _syncLook();
     addListener(_syncAwake);
     _syncHeadset();
@@ -379,24 +384,21 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (prefs.eqOn) eqApply();
     if (!mixIsDefault) mixApply();
     _loadOutProfiles();
-    Native.output().then((Map<String, String> o) => onOutput(o['kind'] ?? 'speaker', o['name'] ?? '')).catchError((Object _) {});
+    Native.output().then((StrMap o) => onOutput(o['kind'] ?? 'speaker', o['name'] ?? '')).catchError((Object _) {});
     if (prefs.rgOn) normApply();
     _loadMeta();
     offlineRefresh();
-    if (prefs.offlineMode == 'all' && library.any((Track t) => t.cloud)) unawaited(offlineSync()); // carries on with songs that are not saved yet
-    unawaited(offlineTrim()); // keeps the saved songs within the limit
+    if (prefs.offlineMode == 'all' && library.any((Track t) => t.cloud)) unawaited(offlineSync());
+    unawaited(offlineTrim());
     WidgetsBinding.instance.addObserver(this);
-    // The library is already on screen from the last session. A few seconds later, look for songs that were added or that came back.
     Future<void>.delayed(const Duration(seconds: 4), () => quietRefresh(force: true));
   }
 
   // ---------------------------------------------------------------- coming back to your folders
-  /// Folders that Android stopped remembering. The Library offers to reconnect them.
   Set<String> lostTrees = <String>{};
   bool _quiet = false;
   DateTime _lastScan = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// Quietly checks every linked folder, one at a time. New songs and songs that returned appear by themselves; nothing is removed.
   Future<void> quietRefresh({bool force = false}) async {
     if (folders.isEmpty || _quiet || busy) return;
     if (!force && DateTime.now().difference(_lastScan) < const Duration(minutes: 10)) return;
@@ -419,7 +421,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
           continue;
         }
         await addSongs(r, tree: f.uri);
-        await Future<void>.delayed(const Duration(milliseconds: 300)); // gentle: one folder at a time
+        await Future<void>.delayed(const Duration(milliseconds: 300));
       }
       lostTrees = lost;
       _lastScan = DateTime.now();
@@ -433,7 +435,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(quietRefresh()); // at most every 10 minutes
+      unawaited(quietRefresh());
       unawaited(offlineResume());
     }
   }
@@ -474,10 +476,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // ---------------------------------------------------------------- A–B loop
-  int loopA = -1, loopB = -1; // milliseconds, -1 = not set
+  int loopA = -1, loopB = -1;
 
-  /// One button: the first press sets A, the second sets B (the section then repeats), the third clears the loop.
-  /// Returns a short message.
   String loopStep() {
     final pos = positionMs.value;
     String msg;
@@ -521,7 +521,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   String _hsKey = '';
-  /// Tells the player what the headphone button and unplugging should do.
   void _syncHeadset() {
     final k = '${prefs.hs1}|${prefs.hs2}|${prefs.hs3}|${prefs.unplugPause}';
     if (k == _hsKey) return;
@@ -530,7 +529,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _awakeOn = false;
-  /// Keeps the screen on while a song plays, when the option is on. Runs on every change.
   void _syncAwake() {
     final want = prefs.awake && playing;
     if (want == _awakeOn) return;
@@ -538,7 +536,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     Native.keepAwake(want).catchError((_) {});
   }
 
-  /// Hands the background settings to the page backgrounds.
   void _syncLook() {
     kLook.value = Look(
       bg: prefs.bgMode,
@@ -551,7 +548,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
-  /// Lets the user pick a picture for the background. Returns a message for a toast.
   Future<String?> pickWallpaper() async {
     try {
       final path = await Native.pickImage();
@@ -576,7 +572,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // ---------------------------------------------------------------- your own titles and artists
-  /// Gives one song your own title and artist. An empty box, or the same text as the file, goes back to the file's.
   void editSong(Track t, String title, String artist) {
     final nt = title.trim(), na = artist.trim();
     t.editTitle = (nt.isNotEmpty && nt != t.baseTitle) ? nt : '';
@@ -585,7 +580,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _afterEdit();
   }
 
-  /// Applies what was found online to one song. Everything stays on this phone; the file is not changed. Null parts are left alone.
   Future<String> applyOnline(Track t, {String? title, String? artist, String? album, String? year, Uint8List? cover}) async {
     String? path;
     if (cover != null) {
@@ -623,7 +617,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _afterEdit();
   }
 
-  /// One artist name for every song of an artist or album. An empty name restores the artists from the files.
   void editArtistOf(List<Track> list, String name) {
     final na = name.trim();
     for (final t in List<Track>.of(list)) {
@@ -633,7 +626,142 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _afterEdit();
   }
 
-  /// Lets you pick a picture from the phone as the cover of these songs. Returns a short message, or null when you cancelled.
+  // ---------------------------------------------------------------- writing tags into the file itself
+
+  /// Applies an edit the old way (on-device only), for when the file itself
+  /// cannot be written. Album and year have their own override fields; album
+  /// artist, genre and composer are plain fields, so a local edit of those
+  /// lasts until the next rescan reads the file again.
+  void _localSongEdit(Track t, {required String title, required String artist, required String album, required String albumArtist, required String genre, required String year, required String composer}) {
+    editSong(t, title, artist);
+    if (album.isNotEmpty && album != t.baseAlbum) t.editAlbum = album;
+    if (year.isNotEmpty && year != t.baseYear) t.editYear = year;
+    if (albumArtist.isNotEmpty && albumArtist != t.albumArtist) t.albumArtist = albumArtist;
+    if (genre.isNotEmpty && genre != t.genre) t.genre = genre;
+    if (composer.isNotEmpty && composer != t.composer) t.composer = composer;
+    t.refreshEdits();
+    _afterEdit();
+  }
+
+  /// Saves a song's tags INTO the file (permanent, like Musicolet), together
+  /// with a cover the user picked earlier in this dialog session. When the
+  /// file cannot be written — a cloud song, a format the writer does not
+  /// cover, or a folder Android only granted read access to — it falls back
+  /// to the old on-device-only edit and says so in the returned message.
+  Future<String> saveSongEdit(Track t, {required String title, required String artist, String album = '', String albumArtist = '', String genre = '', String year = '', String composer = ''}) async {
+    final nt = title.trim(), na = artist.trim(), nal = album.trim(), naa = albumArtist.trim(), ng = genre.trim(), ny = year.trim(), nc = composer.trim();
+    if (t.cloud) {
+      _localSongEdit(t, title: nt, artist: na, album: nal, albumArtist: naa, genre: ng, year: ny, composer: nc);
+      return 'Cloud files cannot be edited — saved on this phone only';
+    }
+    final fields = <String, String>{};
+    if (nt.isNotEmpty && nt != t.baseTitle) fields['title'] = nt;
+    if (na.isNotEmpty && na != t.baseArtist) fields['artist'] = na;
+    if (nal.isNotEmpty && nal != t.baseAlbum) fields['album'] = nal;
+    if (naa.isNotEmpty && naa != t.albumArtist) fields['albumArtist'] = naa;
+    if (ng.isNotEmpty && ng != t.genre) fields['genre'] = ng;
+    if (ny.isNotEmpty && ny != t.baseYear) fields['year'] = ny;
+    if (nc.isNotEmpty && nc != t.composer) fields['composer'] = nc;
+    Uint8List? cover;
+    if (t.editArt.isNotEmpty) {
+      try {
+        cover = await File(t.editArt).readAsBytes();
+      } catch (_) {}
+    }
+    if (fields.isEmpty && cover == null) {
+      _localSongEdit(t, title: nt, artist: na, album: nal, albumArtist: naa, genre: ng, year: ny, composer: nc);
+      return 'Saved';
+    }
+    try {
+      final r = await Native.writeTags(t, fields, cover: cover);
+      if (r['ok'] == true) {
+        if (fields.containsKey('title')) {
+          t.baseTitle = fields['title']!;
+          t.editTitle = '';
+        }
+        if (fields.containsKey('artist')) {
+          t.baseArtist = fields['artist']!;
+          t.editArtist = '';
+        }
+        if (fields.containsKey('album')) {
+          t.baseAlbum = fields['album']!;
+          t.editAlbum = '';
+        }
+        if (fields.containsKey('year')) {
+          t.baseYear = fields['year']!;
+          t.editYear = '';
+        }
+        if (fields.containsKey('albumArtist')) t.albumArtist = fields['albumArtist']!;
+        if (fields.containsKey('genre')) t.genre = fields['genre']!;
+        if (fields.containsKey('composer')) t.composer = fields['composer']!;
+        t.refreshEdits();
+        _afterEdit();
+        if (identical(current, t)) unawaited(Native.updateInfo(t).catchError((Object _) {}));
+        return 'Saved into the file';
+      }
+      _localSongEdit(t, title: nt, artist: na, album: nal, albumArtist: naa, genre: ng, year: ny, composer: nc);
+      final err = (r['error'] ?? '') as String;
+      if (err == 'noperm') return 'Android has not allowed writing to that folder yet — re-add it once to allow file editing. Saved on this phone only for now';
+      if (err == 'unsupported') return 'This format cannot be edited yet — saved on this phone only';
+      return 'Could not write to the file — saved on this phone only';
+    } catch (_) {
+      _localSongEdit(t, title: nt, artist: na, album: nal, albumArtist: naa, genre: ng, year: ny, composer: nc);
+      return 'Could not write to the file — saved on this phone only';
+    }
+  }
+
+  /// The group version of [saveSongEdit]: one artist name (and a picked cover,
+  /// when there is one) written into every file of the group.
+  Future<String> saveArtistToFiles(List<Track> list, String name) async {
+    final na = name.trim();
+    Uint8List? cover;
+    final coverPath = list.map((Track t) => t.editArt).firstWhere((String p) => p.isNotEmpty, orElse: () => '');
+    if (coverPath.isNotEmpty) {
+      try {
+        cover = await File(coverPath).readAsBytes();
+      } catch (_) {}
+    }
+    var inFile = 0, localOnly = 0;
+    for (final t in List<Track>.of(list)) {
+      final changed = na.isNotEmpty && na != t.baseArtist;
+      if (t.cloud || (!changed && cover == null)) {
+        if (changed) {
+          t.editArtist = na;
+          t.refreshEdits();
+        }
+        if (changed || cover != null) localOnly++;
+        continue;
+      }
+      try {
+        final r = await Native.writeTags(t, changed ? {'artist': na} : <String, String>{}, cover: cover);
+        if (r['ok'] == true) {
+          if (changed) {
+            t.baseArtist = na;
+            t.editArtist = '';
+          }
+          t.refreshEdits();
+          inFile++;
+        } else {
+          if (changed) {
+            t.editArtist = na;
+            t.refreshEdits();
+          }
+          localOnly++;
+        }
+      } catch (_) {
+        if (changed) {
+          t.editArtist = na;
+          t.refreshEdits();
+        }
+        localOnly++;
+      }
+    }
+    _afterEdit();
+    if (localOnly == 0) return 'Saved into ${inFile == 1 ? 'the file' : 'all $inFile files'}';
+    if (inFile == 0) return 'Saved on this phone only';
+    return 'Saved into $inFile files · $localOnly on this phone only';
+  }
+
   Future<String?> changeCover(List<Track> list) async {
     if (list.isEmpty) return null;
     try {
@@ -652,7 +780,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Goes back to the cover inside the file.
   void resetCover(List<Track> list) {
     final old = <String>{for (final t in list) if (t.editArt.isNotEmpty) t.editArt};
     for (final t in list) {
@@ -663,7 +790,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _afterEdit();
   }
 
-  /// Deletes picture files that no song uses any more.
   void _dropUnusedCovers(Set<String> files) {
     for (final f in files) {
       if (library.any((Track t) => t.editArt == f)) continue;
@@ -682,10 +808,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   // ---------------------------------------------------------------- library
   void _invalidate() => _sortedCache = null;
 
-  int lastRelinked = 0; // how many songs of the last addSongs call got a fresh Google Drive link
+  int lastRelinked = 0;
 
-  /// Adds songs that are not in the library yet. Returns how many were new.
-  Future<int> addSongs(List<Map<String, dynamic>> raw, {String tree = ''}) async {
+  Future<int> addSongs(List<JsonMap> raw, {String tree = ''}) async {
     final byKey = <String, Track>{for (final t in library) t.key: t};
     final have = <String>{...byKey.keys};
     final fresh = <Track>[];
@@ -695,8 +820,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (t.uri.isEmpty) continue;
       final old = byKey[t.key];
       if (old != null) {
-        // The same song picked again from Google Drive: keep the entry (plays, playlists, edits) and give it the fresh link,
-        // because the old one may have lost Android's permission.
         if (old.cloud && t.cloud && old.uri != t.uri) {
           final oldUri = old.uri;
           old.uri = t.uri;
@@ -732,15 +855,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   int offQueued = 0, offDone = 0, offBytes = 0;
   String offWait = '';
   bool offPaused = false;
-  bool prepping = false; // a Drive song is being copied to the phone before it plays
+  bool prepping = false;
 
   int get cloudCount => library.where((Track t) => t.cloud && !t.isAiff).length;
 
-  /// Asks the phone to save every cloud song that has no copy yet. Songs already saved are skipped, so nothing downloads twice.
   Future<bool> offlineSync({bool force = false}) async {
-    final items = <Map<String, String>>[
+    final items = <StrMap>[
       for (final t in library)
-        if (t.cloud && !t.isAiff) {'uri': t.uri, 'name': t.name},
+        if (t.cloud && !t.isAiff && !t.uri.startsWith('drive://')) {'uri': t.uri, 'name': t.name},
     ];
     if (items.isEmpty) return false;
     try {
@@ -750,7 +872,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// The size limit in bytes for 'played' mode (0 = none). 'all' mode never removes anything.
   int get offlineLimitBytes => prefs.offlineMode == 'played' ? prefs.offlineLimitGb * 1073741824 : (prefs.offlineMode == 'off' ? 512 * 1048576 : 0);
 
   Future<void> offlineTrim() async {
@@ -759,7 +880,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  /// Picks how Drive songs are saved: when a song is played, all of them, or never.
   Future<void> setOfflineMode(String m) async {
     prefs.offlineMode = m;
     savePrefs();
@@ -781,7 +901,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   bool _hiResCandidate(Track t) => const {'wav', 'wave', 'aif', 'aiff', 'flac'}.contains(t.ext) && (t.bits >= 24 || t.rate > 48000);
 
-  /// Starts again for the song that plays now, for example after the setting was changed.
   void hiResRefresh() {
     final t = current;
     if (t == null) return;
@@ -789,13 +908,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// "Hi-Res check": when a lossless song with a high sample rate or 24 bits starts, Athana first reads its header (the file's own
-  /// numbers show at once), then, a few seconds later so it never competes with the start of the music, reads the whole song once and
-  /// measures it: how far the music really reaches and how many bits it really uses. Numbers from an earlier check or from
-  /// "Analyse song" are used as they are, so each song is checked once.
   void _hiResCheck(Track t) {
     _hrTimer?.cancel();
-    if (_hrBusy) Native.analyzeCancel().catchError((Object _) {}); // the check of an earlier song
+    if (_hrBusy) Native.analyzeCancel().catchError((Object _) {});
     hrState = '';
     hrResult = null;
     hrWhy = '';
@@ -811,8 +926,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       _hrTimer = Timer(const Duration(seconds: 5), () => unawaited(_hrRun(t)));
       return;
     }
-    // A Drive song that is still streaming is checked only after it has loaded well ahead (and a little later again), so the check
-    // never slows down the music itself. A copy on the phone (saved or prepared) is read at once.
     final tok = _tok;
     _hrTimer = Timer(const Duration(seconds: 5), () async {
       if (!await _whenSettled(t, tok)) return;
@@ -826,9 +939,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   bool _streamLocal = false;
 
-  /// Waits until the Drive song that plays now has loaded far enough ahead (about 30 seconds, or all of it, or a copy on the phone is
-  /// used). Background jobs that read the same Drive file (checks, copies, tags) wait for this, because on a slow connection they would
-  /// take speed away from the music. Returns false when the song changed in the meantime.
   Future<bool> _whenSettled(Track t, int tok) async {
     for (var i = 0; i < 240; i++) {
       if (tok != _tok || !identical(current, t)) return false;
@@ -844,13 +954,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return false;
   }
 
-  /// The numbers of an earlier analysis of this song (without the picture), or null.
-  Map<String, dynamic>? _savedAnalysis(Track t) {
+  JsonMap? _savedAnalysis(Track t) {
     try {
       final s = _sp?.getString('athana_an:${t.key}');
       if (s == null) return null;
       final m = jsonDecode(s);
-      return (m is Map && m['cutoff'] != null) ? Map<String, dynamic>.from(m) : null;
+      return (m is Map && m['cutoff'] != null) ? JsonMap.from(m) : null;
     } catch (_) {
       return null;
     }
@@ -863,7 +972,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     hrState = 'analysing';
     anProgress.value = 0;
     notifyListeners();
-    Map<String, dynamic>? r;
+    JsonMap? r;
     var why = '';
     try {
       r = await Native.analyze(t);
@@ -876,12 +985,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (id == _hrRunId) _hrBusy = false;
     if (!identical(current, t) || !prefs.hiresCheck) return;
     if (r == null) {
-      // Cancelled by an "Analyse song" the person started meanwhile? Then its numbers are saved and can be used.
       hrResult = _savedAnalysis(t);
       if (hrResult != null) {
         hrState = 'done';
       } else if (why.isEmpty && _hrRetry.add(t.key)) {
-        // Cancelled by something else: try once more in a moment.
         hrState = 'wait';
         _hrTimer = Timer(const Duration(seconds: 3), () => unawaited(_hrRun(t)));
       } else {
@@ -891,7 +998,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       }
     } else {
       analysisSave(t, r);
-      hrResult = Map<String, dynamic>.of(r)..remove('spec');
+      hrResult = JsonMap.of(r)..remove('spec');
       hrState = 'done';
     }
     notifyListeners();
@@ -900,20 +1007,19 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _warmTimer;
   int _warmGen = 0;
 
-  /// Starts again for the song that plays now, for example after the setting was changed.
   void warmRefresh() {
     final t = current;
     if (t != null) _warmNext(t);
   }
 
-  /// "Get the next song ready": a few seconds after a song starts (so it never competes with the song's own loading), the next one
-  /// or two Drive songs in the queue are copied to a temporary folder. Pressing Next then starts at once. These copies are not saved:
-  /// they are removed as soon as the queue moves on. Does nothing in Offline mode, when every Drive song is saved anyway, or when
-  /// the setting is off (an empty list also clears what is there).
   void _warmNext(Track t) {
     _warmTimer?.cancel();
-    final items = <Map<String, String>>[];
-    if (prefs.warmNext && !prefs.offline && prefs.offlineMode != 'all' && repeat != 2) {
+    final items = <StrMap>[];
+    // When Drive streaming is available it replaces warming: a warmed song is
+    // a downloaded song, and a downloaded copy always wins over the stream,
+    // so warming the next songs would quietly switch streaming off again.
+    final canStream = prefs.driveStream && DriveStream.signedIn;
+    if (prefs.warmNext && !prefs.offline && prefs.offlineMode != 'all' && repeat != 2 && !canStream) {
       for (var k = 1; k <= 3 && items.length < 2; k++) {
         var n = index + k;
         if (n >= queue.length) {
@@ -924,12 +1030,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
           }
         }
         final c = queue[n];
-        if (c.cloud && !c.isAiff && !identical(c, t)) items.add(<String, String>{'uri': c.uri, 'name': c.name});
+        if (c.cloud && !c.isAiff && !identical(c, t)) items.add({'uri': c.uri, 'name': c.name});
       }
     }
     if (items.isEmpty) {
       _warmGen++;
-      Native.warm(t.uri, const <Map<String, String>>[], prefs.offlineWifi).catchError((Object _) {});
+      Native.warm(t.uri, const <StrMap>[], prefs.offlineWifi).catchError((Object _) {});
       return;
     }
     final gen = ++_warmGen;
@@ -942,7 +1048,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
-  /// In 'played' mode a Drive song is saved after it has played for a few seconds (so skipped songs take no space).
   void _saveWhenPlayed(Track t) {
     _saveTimer?.cancel();
     if (prefs.offlineMode != 'played' || !t.cloud || t.isAiff) return;
@@ -951,15 +1056,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (!identical(current, t) || !playing) return;
       if (!await _whenSettled(t, tok)) return;
       if (!identical(current, t)) return;
-      Native.offlineStart(<Map<String, String>>[{'uri': t.uri, 'name': t.name}], prefs.offlineWifi, limit: offlineLimitBytes).catchError((Object _) => false);
+      Native.offlineStart(<StrMap>[{'uri': t.uri, 'name': t.name}], prefs.offlineWifi, limit: offlineLimitBytes).catchError((Object _) => false);
     });
   }
 
-  /// Carries on with songs that are waiting, for example after Wi-Fi came back. Does nothing after the person pressed Pause.
   Future<void> offlineResume({bool force = false}) async {
     if (prefs.offlineMode == 'off') return;
     try {
-      await Native.offlineStart(const <Map<String, String>>[], prefs.offlineWifi, force: force, limit: offlineLimitBytes);
+      await Native.offlineStart(const <StrMap>[], prefs.offlineWifi, force: force, limit: offlineLimitBytes);
     } catch (_) {}
   }
 
@@ -981,7 +1085,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  void _offApply(Map<String, dynamic> e) {
+  void _offApply(JsonMap e) {
     offRunning = e['running'] == true;
     offQueued = ((e['queued'] ?? 0) as num).toInt();
     offDone = ((e['done'] ?? 0) as num).toInt();
@@ -991,7 +1095,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// Links a folder. With [drive] the picker opens on Google Drive.
   Future<String> addFolder({bool drive = false}) async {
     busy = true;
     notifyListeners();
@@ -1000,7 +1103,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (r == null) return '';
       final tree = r['tree'] as String;
       if (!folders.any((f) => f.uri == tree)) folders.add(LinkedFolder(tree, (r['name'] ?? 'Folder') as String));
-      final n = await addSongs(List<Map<String, dynamic>>.from(r['songs'] as List), tree: tree);
+      final n = await addSongs(List<JsonMap>.from(r['songs'] as List), tree: tree);
       _saveLib();
       final keptNote = r['kept'] == false ? ' Android will not remember this folder, so link it again after closing Athana.' : '';
       final cloudNote = drive || tree.contains('docs.storage') ? ' Cloud songs are fetched when you play them.' : '';
@@ -1014,27 +1117,24 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// How many Drive songs are in the library, and how many of them Android no longer lets Athana open
-  /// (those need Sync Drive folder; a song saved on the phone still plays).
   Future<(int, int)> driveCounts() async {
     final cloud = library.where((Track t) => t.cloud).toList();
     try {
       final ok = await Native.treeAccess();
-      return (cloud.length, cloud.where((Track t) => !ok.contains(t.uri)).length);
+      // Songs added straight from Drive (drive:// links) hold no Android
+      // permission and need none — they never count as needing reconnecting.
+      return (cloud.length, cloud.where((Track t) => !t.uri.startsWith('drive://') && !ok.contains(t.uri)).length);
     } catch (_) {
       return (cloud.length, 0);
     }
   }
 
-  /// Adds chosen songs. With [drive] the picker opens on Google Drive, and the songs are fetched only when played.
   Future<String> addFiles({bool drive = false, bool sync = false}) async {
     try {
       final r = await Native.pickFiles(drive: drive);
       if (r == null) return '';
       final n = await addSongs(r);
       final re = lastRelinked;
-      // Older Android versions keep access to only 128 picked files. Nothing is copied for the rest (Athana streams them),
-      // so say it plainly: those songs have to be picked again after Athana is closed.
       final unkept = r.where((m) => m['kept'] == false && '${m['uri']}'.contains('docs.storage')).length;
       final keepNote = unkept == 0
           ? ''
@@ -1062,9 +1162,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   bool get driveHintSeen => _sp?.getBool('athana_drive_hint') ?? false;
   set driveHintSeen(bool v) => _sp?.setBool('athana_drive_hint', v);
 
-  /// Looks for new songs in every linked folder, without touching what is playing.
   Future<String> refreshLibrary() async {
-    if (folders.isEmpty) return 'Link a music folder first.';
+    if (folders.isEmpty && !prefs.driveStream) return 'Link a music folder first.';
     busy = true;
     notifyListeners();
     var added = 0, lost = 0;
@@ -1077,14 +1176,44 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         }
         added += await addSongs(r, tree: f.uri);
       }
+      added += await _refreshDrive();
     } on PlatformException catch (e) {
       return 'Refresh failed: ${e.message}';
     } finally {
       busy = false;
       notifyListeners();
     }
+    if (folders.isEmpty && added == 0) return 'Link a music folder first.';
     if (lost > 0 && added == 0) return 'Android no longer lets Athana read $lost folder${lost > 1 ? 's' : ''}. Link ${lost > 1 ? 'them' : 'it'} again.';
     return added == 0 ? 'Your library is up to date.' : 'Added $added new songs.';
+  }
+
+  /// New songs uploaded to Google Drive since they were last added. Drive
+  /// songs enter the library as individually picked files, so the folder
+  /// rescan above can never see uploads — but the Drive API can list them.
+  /// A song found this way joins with a drive:// link that carries its file
+  /// id: it streams, and reads its tags, through the API like any other
+  /// streamed song, and needs no Android permission at all. Songs already
+  /// in the library (same name and size) are skipped, never duplicated.
+  Future<int> _refreshDrive() async {
+    if (!prefs.driveStream || prefs.offline) return 0;
+    try {
+      final tok = await DriveStream.token().timeout(const Duration(seconds: 10), onTimeout: () => null);
+      if (tok == null) return 0;
+      final files = await DriveStream.listAudioFiles(tok);
+      if (files.isEmpty) return 0;
+      final keys = <String>{for (final t in library) t.key};
+      final maps = <JsonMap>[];
+      for (final f in files) {
+        if (keys.contains('${f['name']}|${f['size']}')) continue;
+        maps.add({'uri': 'drive://file/${f['id']}', 'name': f['name'], 'size': f['size'], 'folder': 'Google Drive', 'modified': f['modified']});
+      }
+      if (maps.isEmpty) return 0;
+      debugPrint('[drive] refresh: ${maps.length} new song(s) found on Drive');
+      return addSongs(maps);
+    } catch (_) {
+      return 0;
+    }
   }
 
   Future<void> removeFolder(LinkedFolder f) async {
@@ -1134,32 +1263,29 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// Reads titles, artists, covers and lengths in the background while the list is already usable.
   bool get metaRunning => _metaRunning;
   int get metaPending => library.where((t) => !t.metaDone).length;
 
   // ---------------------------------------------------------------- song analysis
   final ValueNotifier<double> anProgress = ValueNotifier<double>(0);
 
-  /// The numbers measured earlier for a song (not the picture), or null.
-  Map<String, dynamic>? analysisCached(Track t) {
+  JsonMap? analysisCached(Track t) {
     final v = _sp?.getString('athana_an:${t.key}');
     if (v == null) return null;
     try {
-      return Map<String, dynamic>.from(jsonDecode(v) as Map);
+      return JsonMap.from(jsonDecode(v) as Map);
     } catch (_) {
       return null;
     }
   }
 
-  void analysisSave(Track t, Map<String, dynamic> r) {
-    final c = Map<String, dynamic>.of(r)..remove('spec');
+  void analysisSave(Track t, JsonMap r) {
+    final c = JsonMap.of(r)..remove('spec');
     try {
       _sp?.setString('athana_an:${t.key}', jsonEncode(c));
     } catch (_) {}
   }
 
-  /// Reads the details of songs that have none yet.
   void refreshMeta() => unawaited(_loadMeta());
 
   Future<void> _loadMeta() async {
@@ -1167,13 +1293,35 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _metaRunning = true;
     try {
       var since = 0;
+      // Songs that cannot be read on this run (Drive not signed in, or the
+      // file is not in the connected account) stay pending for a later run
+      // instead of being marked done with empty tags — and are kept out of
+      // this run's list so the loop still ends.
+      final attempted = <Track>{};
       while (true) {
-        // Songs in a cloud app are only read when played, so linking a big Drive folder does not download all of it.
-        final todo = library.where((t) => !t.metaDone && (prefs.cloudMeta || !t.cloud)).toList();
+        final todo = library.where((t) => !t.metaDone && !attempted.contains(t)).toList();
         if (todo.isEmpty) break;
         for (final t in todo) {
+          attempted.add(t);
           try {
-            t.applyMeta(await Native.meta(t), clean: prefs.cleanNum);
+            if (t.cloud || t.uri.startsWith('drive://')) {
+              // Cloud songs are read through the Drive API by ranges — a
+              // few KB a song, the same reader the player uses — instead
+              // of through their Android link, whose provider downloads
+              // the whole file before a single tag can be read. That
+              // download is why this pass used to skip cloud songs unless
+              // cloudMeta allowed it, and why their titles stayed file
+              // names until each song was played one by one.
+              final da = (prefs.driveStream && !prefs.offline) ? await _driveArgs(t) : null;
+              if (da != null) {
+                t.applyMeta(await Native.meta(t, driveId: da.$1, driveToken: da.$2), clean: prefs.cleanNum);
+              } else if (prefs.cloudMeta && !t.uri.startsWith('drive://')) {
+                t.applyMeta(await Native.meta(t), clean: prefs.cleanNum);
+              }
+              // No route this run: the song stays pending, untouched.
+            } else {
+              t.applyMeta(await Native.meta(t), clean: prefs.cleanNum);
+            }
           } catch (_) {
             t.metaDone = true;
           }
@@ -1194,7 +1342,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // ---------------------------------------------------------------- playback
-  /// Plays `list[start]` and makes `list` the queue.
   Future<void> playFrom(List<Track> list, int start, {bool all = false}) async {
     if (list.isEmpty || start < 0 || start >= list.length) return;
     _base = List<Track>.of(list);
@@ -1247,11 +1394,30 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _hiResCheck(t);
     notifyListeners();
     unawaited(lyr.load(t));
+
     if (t.cloud && (!t.metaDone || (t.album.isEmpty && t.art == null))) unawaited(_cloudMeta(t, _tok));
     _saveWhenPlayed(t);
     _warmNext(t);
+    // Drive streaming: when the song lives in Google Drive, a Google account
+    // is connected and the song has no copy on the phone, hand the player the
+    // file's Drive id and a token so it streams with byte ranges. Anything
+    // that does not resolve simply plays the old way (the provider download).
+    var driveId = '', driveToken = '';
+    var da = await _driveArgs(t);
+    if (da == null && (DriveStream.signedIn || DriveStream.sessionPending)) {
+      // A cold sign-in or a slow first lookup can miss; one retry with more
+      // time is the difference between streaming and the old download path —
+      // and for a song whose file permission is already lost, between
+      // playing and not playing at all.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      da = await _driveArgs(t, seconds: 10);
+    }
+    if (da != null) {
+      driveId = da.$1;
+      driveToken = da.$2;
+    }
     try {
-      await Native.play(_tok, t);
+      await Native.play(_tok, t, driveId: driveId, driveToken: driveToken);
     } on PlatformException catch (e) {
       error = e.message ?? 'Could not play this file.';
       playing = false;
@@ -1259,9 +1425,73 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Reads the tags and cover of a cloud song a few seconds after it started, when its file is already coming in.
-  /// If Drive gave nothing yet, it tries again later, when the song has been saved on the phone and can be read from there.
+  /// The Drive API address of one song — (file id, access token) — or null
+  /// when it cannot stream: not a Drive song, streaming off, offline mode,
+  /// signed out, or no file in Drive matches its name and size. File ids are
+  /// cached, so asking again for the same song is cheap.
+  Future<(String, String)?> _driveArgs(Track t, {int seconds = 6}) async {
+    if (!t.cloud || !prefs.driveStream || prefs.offline) return null;
+    try {
+      final tok = await DriveStream.token().timeout(Duration(seconds: seconds));
+      debugPrint('[drive] ${t.name}: token ${tok == null ? 'MISSING (not signed in?)' : 'ok'}');
+      if (tok == null) return null;
+      final id = await DriveStream.fileIdFor(t, tok).timeout(Duration(seconds: seconds));
+      debugPrint('[drive] ${t.name}: file id ${id == null ? 'NOT FOUND (name/size do not match the Drive file)' : id}');
+      if (id == null) return null;
+      return (id, tok);
+    } catch (e) {
+      debugPrint('[drive] ${t.name}: stream prep failed: $e');
+      return null;
+    }
+  }
+
+  /// Playback of a Drive song died on its lost file permission before its
+  /// streaming address was ready (a cold Google sign-in can miss the first
+  /// lookup, and then the song falls back to the content link and hits the
+  /// missing grant). If the address resolves now, start the song again as a
+  /// stream — the API needs no Android permission. At most one rescue per
+  /// song per minute, so a genuinely unplayable song still shows its error.
+  final Map<String, int> _streamRescue = {};
+
+  Future<void> _rescueStream(Track t, int tok) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - (_streamRescue[t.uri] ?? 0) < 60000) return;
+    _streamRescue[t.uri] = now;
+    final da = await _driveArgs(t, seconds: 10);
+    if (da == null) return;
+    if (tok != _tok || current?.uri != t.uri) return;
+    error = null;
+    notifyListeners();
+    await playIndex(index);
+  }
+
   Future<void> _cloudMeta(Track t, int tok) async {
+    // A song that streams reads its tags through the Drive API too — range
+    // reads of a few KB — so there is nothing to wait for: no settling gate
+    // and no long delays (those existed so a tag download would not fight
+    // the song download; neither download exists any more). The tags land a
+    // second or two after the song starts.
+    final da = await _driveArgs(t);
+    if (da != null) {
+      for (final wait in const <int>[1, 10, 30]) {
+        await Future<void>.delayed(Duration(seconds: wait));
+        if (tok != _tok || current?.uri != t.uri) return;
+        try {
+          final m = await Native.meta(t, driveId: da.$1, driveToken: da.$2);
+          final got = ((m['title'] ?? '') as String).trim().isNotEmpty ||
+              ((m['album'] ?? '') as String).trim().isNotEmpty ||
+              ((m['art'] ?? '') as String).isNotEmpty;
+          if (!got && wait != 30) continue;
+          t.applyMeta(m, clean: prefs.cleanNum);
+          _invalidate();
+          _saveLib();
+          notifyListeners();
+          if (tok == _tok && current?.uri == t.uri) await Native.updateInfo(t);
+          if (got) return;
+        } catch (_) {}
+      }
+      return;
+    }
     for (final wait in const <int>[6, 20, 45]) {
       await Future<void>.delayed(Duration(seconds: wait));
       if (tok != _tok || current?.uri != t.uri) return;
@@ -1311,7 +1541,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> skip(int seconds) => seekTo(positionMs.value + seconds * 1000);
 
-  /// Next song. When a song ends by itself (`auto`) the queue stops at its end unless repeat is on.
   Future<void> next({bool auto = false}) async {
     if (queue.isEmpty) return;
     var n = index + 1;
@@ -1406,7 +1635,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// Adds a song to the end of the queue (and starts it when nothing is queued). Returns a short message.
   Future<String> addToQueue(Track t) async {
     if (queue.isEmpty) {
       await playFrom(<Track>[t], 0);
@@ -1438,8 +1666,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // ---------------------------------------------------------------- equalizer
-  /// The preamp that is really used: with clipping protection on, it is lowered by 60% of the biggest boost
-  /// (the soft limiter catches the rest), so presets keep their punch.
   double get eqEffectivePre {
     var top = 0.0;
     for (final g in prefs.eqGains) {
@@ -1449,12 +1675,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return v.clamp(-24.0, 12.0).toDouble();
   }
 
-  /// Sends the equalizer settings to the player.
   void eqApply() {
     Native.eqSet(prefs.eqOn, eqEffectivePre, prefs.eqGains).catchError((Object _) {});
   }
 
-  /// A preset, or one of "my presets". Choosing one switches the equalizer on.
   void eqChoose(String name) {
     final g = prefs.myEq[name] ?? eqPresetGains(name);
     if (g == null) return;
@@ -1473,12 +1697,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     eqApply();
   }
 
-  /// Moves one bar. The preset name becomes "Custom" unless the curve still matches a preset.
   void eqSetBand(int i, double db, {bool save = true}) {
     final g = List<double>.of(prefs.eqGains);
     g[i] = db.clamp(-12.0, 12.0).toDouble();
     prefs.eqGains = g;
-    prefs.eqBase = List<double>.of(g); // a hand-made curve becomes the new starting point
+    prefs.eqBase = List<double>.of(g);
     prefs.eqStrength = 100;
     prefs.eqOn = true;
     prefs.eqPreset = _nameFor(g);
@@ -1490,7 +1713,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     eqApply();
   }
 
-  /// True when there is a curve that the Strength slider can scale.
   bool get eqCanScale {
     for (final v in prefs.eqBase) {
       if (v != 0) return true;
@@ -1498,7 +1720,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return false;
   }
 
-  /// True when the strength asks for more than the +-12 dB the bars can reach.
   bool get eqLimited {
     for (final v in prefs.eqBase) {
       if ((v * prefs.eqStrength / 100).abs() > 12.0) return true;
@@ -1506,7 +1727,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return false;
   }
 
-  /// Scales the chosen preset from 50% to 200%. The final curve is always base x strength, kept inside +-12 dB.
   void eqSetStrength(double percent, {bool save = true}) {
     final st = ((percent / 5).round() * 5).clamp(50, 200).toDouble();
     prefs.eqStrength = st;
@@ -1538,11 +1758,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // ---------------------------------------------------------------- one sound per output
-  String outKey = ''; // 'speaker', 'wired', 'usb:<name>' or 'bluetooth:<name>'
-  final Map<String, Map<String, dynamic>> _outProfiles = <String, Map<String, dynamic>>{};
+  String outKey = '';
+  final Map<String, JsonMap> _outProfiles = <String, JsonMap>{};
   bool _outApplying = false;
 
-  /// A short name for the current output, for the screen.
   String get outLabel {
     if (outKey.isEmpty) return '';
     final i = outKey.indexOf(':');
@@ -1561,24 +1780,24 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final raw = _sp?.getString('athana_outprof');
       if (raw == null) return;
-      final m = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final m = JsonMap.from(jsonDecode(raw) as Map);
       for (final e in m.entries) {
-        _outProfiles[e.key] = Map<String, dynamic>.from(e.value as Map);
+        _outProfiles[e.key] = JsonMap.from(e.value as Map);
       }
     } catch (_) {}
   }
 
-  Map<String, dynamic> _snapshotOut() => {
-        'eqOn': prefs.eqOn,
-        'eqGains': prefs.eqGains,
-        'eqPre': prefs.eqPre,
-        'eqPreset': prefs.eqPreset,
-        'eqBase': prefs.eqBase,
-        'eqStrength': prefs.eqStrength,
-        'mixWide': prefs.mixWide,
-        'mixCross': prefs.mixCross,
-        'mixVol': prefs.mixVol,
-      };
+  JsonMap _snapshotOut() => {
+    'eqOn': prefs.eqOn,
+    'eqGains': prefs.eqGains,
+    'eqPre': prefs.eqPre,
+    'eqPreset': prefs.eqPreset,
+    'eqBase': prefs.eqBase,
+    'eqStrength': prefs.eqStrength,
+    'mixWide': prefs.mixWide,
+    'mixCross': prefs.mixCross,
+    'mixVol': prefs.mixVol,
+  };
 
   void _storeOut() {
     if (!prefs.autoOut || outKey.isEmpty || _outApplying) return;
@@ -1588,7 +1807,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  /// The sound goes to a new output. With "Remember per output" on, that output's own settings come back.
   void onOutput(String kind, String name) {
     final key = (kind == 'bluetooth' || kind == 'usb') && name.isNotEmpty ? '$kind:$name' : kind;
     if (key == outKey) return;
@@ -1596,7 +1814,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (prefs.autoOut) {
       final p = _outProfiles[key];
       if (p == null) {
-        _storeOut(); // first time on this output: start from what you have now
+        _storeOut();
       } else {
         _outApplying = true;
         final j = prefs.toJson();
@@ -1619,7 +1837,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // ---------------------------------------------------------------- mixer
-  bool _mixLatched = false; // once a knob has moved, the audio chain stays open until Reset, so dragging back to centre never stutters
+  bool _mixLatched = false;
   bool get mixIsDefault => prefs.mixBal == 0 && prefs.mixWide == 0 && !prefs.mixMono && prefs.mixVol == 100 && prefs.mixCross == 0;
 
   void mixApply() {
@@ -1672,11 +1890,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return 'Custom';
   }
 
-  /// Keeps the current curve under a name of your own.
   void eqSaveMine(String name) {
     final n = name.trim();
     if (n.isEmpty) return;
-    prefs.myEq = Map<String, List<double>>.of(prefs.myEq)..[n] = List<double>.of(prefs.eqGains);
+    prefs.myEq = Map<String, DoubleList>.of(prefs.myEq)..[n] = List<double>.of(prefs.eqGains);
     prefs.eqBase = List<double>.of(prefs.eqGains);
     prefs.eqStrength = 100;
     prefs.eqPreset = n;
@@ -1684,7 +1901,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void eqDeleteMine(String name) {
-    prefs.myEq = Map<String, List<double>>.of(prefs.myEq)..remove(name);
+    prefs.myEq = Map<String, DoubleList>.of(prefs.myEq)..remove(name);
     if (prefs.eqPreset == name) prefs.eqPreset = _nameFor(prefs.eqGains);
     savePrefs();
   }
@@ -1727,7 +1944,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _savePl();
   }
 
-  /// The songs of a playlist that are in the library right now.
   List<Track> tracksOf(Playlist p) {
     final m = <String, Track>{for (final t in library) t.key: t};
     return [for (final k in p.items) if (m[k] != null) m[k]!];
@@ -1769,7 +1985,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // ---------------------------------------------------------------- events from Android
-  void _onEvent(Map<String, dynamic> e) {
+  void _onEvent(JsonMap e) {
     switch (e['type']) {
       case 'state':
         if (e['tok'] != _tok) return;
@@ -1837,6 +2053,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         final why = (e['why'] ?? '').toString();
         if (e['cloud'] == true && why == 'perm') {
           error = 'Android no longer lets this app open the song (the permission is lost after a reinstall or when the app data is cleared). Pick it again with Add from Google Drive (same folder, Select all). It is reconnected, not added twice, and keeps your plays and playlists.';
+          // Before sending the user to re-pick the folder: if this song can
+          // stream, its lost permission does not matter — try once to start
+          // it again through the Drive API.
+          final cur = current;
+          if (cur != null && cur.cloud) unawaited(_rescueStream(cur, _tok));
         } else if (e['cloud'] == true && why == 'missing') {
           error = 'This song was moved or deleted in Google Drive. Add it again with Add from Google Drive.';
         } else if (e['cloud'] == true && why == 'space') {
@@ -1858,7 +2079,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// A song counts as played once it has run for 30 seconds (or half of a short song), like the web version.
   void _countPlay() {
     final c = current;
     if (c == null || _countedTok == _tok || durationMs <= 0) return;
@@ -1867,6 +2087,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _countedTok = _tok;
     c.plays++;
     c.lastPlayed = DateTime.now().millisecondsSinceEpoch;
+    ListenLog.add(c.key, c.title, c.artist, c.album, c.durationMs > 0 ? c.durationMs : durationMs);
     _saveLib();
   }
 
@@ -1886,7 +2107,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     next(auto: true);
   }
 
-  /// Buttons of the notification, lock screen and headset.
   void _onCommand(String name) {
     if (name == 'play') {
       resume();
@@ -1915,9 +2135,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   bool restoreBackup(String text) {
     try {
-      final j = Map<String, dynamic>.from(jsonDecode(text) as Map);
+      final j = JsonMap.from(jsonDecode(text) as Map);
       if (j['app'] != 'Athana' || j['prefs'] is! Map) return false;
-      prefs.load(Map<String, dynamic>.from(j['prefs'] as Map));
+      prefs.load(JsonMap.from(j['prefs'] as Map));
       savePrefs();
       eqApply();
       mixApply();

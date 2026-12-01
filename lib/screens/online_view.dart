@@ -7,6 +7,7 @@ import '../design.dart';
 import '../models.dart';
 import '../streaming.dart';
 import '../widgets.dart';
+import '../fa.dart';
 
 /// The "Online" half of the Search tab: look up songs on Audius and on your own music server, and play them.
 class OnlineView extends StatefulWidget {
@@ -127,11 +128,11 @@ class _OnlineViewState extends State<OnlineView> {
                     decoration: InputDecoration(
                       hintText: 'Search online songs and artists',
                       hintStyle: TextStyle(color: Colors.white.withAlpha(100)),
-                      prefixIcon: Icon(Icons.travel_explore_rounded, color: Colors.white.withAlpha(140)),
+                      prefixIcon: FaIcon(Fa.travel_explore_rounded, color: Colors.white.withAlpha(140)),
                       suffixIcon: ctl.text.isEmpty
                           ? null
                           : IconButton(
-                              icon: const Icon(Icons.close_rounded),
+                              icon: const FaIcon(Fa.close_rounded),
                               onPressed: () {
                                 ctl.clear();
                                 _run();
@@ -145,7 +146,7 @@ class _OnlineViewState extends State<OnlineView> {
               ),
               IconButton(
                 tooltip: 'Online sources',
-                icon: Icon(Icons.tune_rounded, color: Colors.white.withAlpha(200)),
+                icon: FaIcon(Fa.tune_rounded, color: Colors.white.withAlpha(200)),
                 onPressed: () async {
                   await showStreamSettings(context, s);
                   if (mounted) _run();
@@ -174,7 +175,7 @@ class _OnlineViewState extends State<OnlineView> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 36),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(_error.isEmpty ? Icons.search_off_rounded : Icons.cloud_off_rounded, size: 54, color: Colors.white.withAlpha(70)),
+            FaIcon(_error.isEmpty ? Fa.search_off_rounded : Fa.cloud_off_rounded, size: 54, color: Colors.white.withAlpha(70)),
             const SizedBox(height: 14),
             Text(
               _error.isEmpty ? 'No songs found' : _error,
@@ -185,7 +186,7 @@ class _OnlineViewState extends State<OnlineView> {
               const SizedBox(height: 18),
               Cta(
                 label: noSource ? 'Choose a source' : 'Try again',
-                icon: noSource ? Icons.tune_rounded : Icons.refresh_rounded,
+                icon: noSource ? Fa.tune_rounded : Fa.refresh_rounded,
                 accent: accent,
                 compact: true,
                 onTap: noSource
@@ -400,12 +401,12 @@ class _StreamSettingsState extends State<_StreamSettings> {
           ),
           const SizedBox(height: 14),
           Row(children: [
-            Cta(label: testing ? 'Testing…' : 'Test connection', icon: Icons.wifi_tethering_rounded, accent: accent, ghost: true, compact: true, onTap: testing ? null : _test),
+            Cta(label: testing ? 'Testing…' : 'Test connection', icon: Fa.wifi_tethering_rounded, accent: accent, ghost: true, compact: true, onTap: testing ? null : _test),
             const SizedBox(width: 12),
             Expanded(child: Text(result, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: good ? const Color(0xFF6BE6A8) : const Color(0xFFFF8A8A)))),
           ]),
           const SizedBox(height: 20),
-          Align(alignment: Alignment.centerRight, child: Cta(label: 'Save', icon: Icons.check_rounded, accent: accent, onTap: _save)),
+          Align(alignment: Alignment.centerRight, child: Cta(label: 'Save', icon: Fa.check_rounded, accent: accent, onTap: _save)),
         ]),
       ),
     );

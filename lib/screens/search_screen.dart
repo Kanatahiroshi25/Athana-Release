@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../design.dart';
 import '../widgets.dart';
+import '../fa.dart';
 
 class SearchScreen extends StatefulWidget {
   final AppState state;
@@ -44,8 +45,8 @@ class _SearchScreenState extends State<SearchScreen> {
                 decoration: InputDecoration(
                   hintText: 'Search songs, artists, albums',
                   hintStyle: TextStyle(color: Colors.white.withAlpha(100)),
-                  prefixIcon: Icon(Icons.search_rounded, color: Colors.white.withAlpha(140)),
-                  suffixIcon: q.isEmpty ? null : IconButton(icon: const Icon(Icons.close_rounded), onPressed: () { ctl.clear(); setState(() {}); }),
+                  prefixIcon: FaIcon(Fa.search_rounded, color: Colors.white.withAlpha(140)),
+                  suffixIcon: q.isEmpty ? null : IconButton(icon: const FaIcon(Fa.close_rounded), onPressed: () { ctl.clear(); setState(() {}); }),
                   border: InputBorder.none,
                   contentPadding: const EdgeInsets.symmetric(vertical: 16),
                 ),

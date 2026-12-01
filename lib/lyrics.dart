@@ -196,11 +196,12 @@ class _Resp {
   _Resp(this.status, this.body);
 }
 
-Future<_Resp?> _get(String url) async {
+Future<_Resp?> _get(String url, {Map<String, String>? headers}) async {
   final c = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {
     final req = await c.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 12));
     req.headers.set('User-Agent', 'Athana/2.0 (+https://github.com/Kanatahiroshi25/Athana-Release)');
+    headers?.forEach((k, v) => req.headers.set(k, v));
     final res = await req.close().timeout(const Duration(seconds: 15));
     final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
     return _Resp(res.statusCode, body);
@@ -250,7 +251,19 @@ class LyricHit {
   final String source;
   final String lrc;
   final int score;
-  LyricHit(this.title, this.sub, this.kind, this.source, this.lrc, this.score);
+  final String roLrc; // ready-made romaji (NetEase romalrc / QQ roma), when the provider has one
+  LyricHit(this.title, this.sub, this.kind, this.source, this.lrc, this.score, {this.roLrc = ''});
+}
+
+/// Tidy a romaji line from an online transliterator: Google writes a long
+/// vowel held over two beats as "Sa~a" — write it as the "Saa" a singer
+/// means. A tilde between two different letters, or at a word's edge, is
+/// simply dropped.
+String _cleanRomaji(String s) {
+  var out = s.replaceAll('～', '~');
+  out = out.replaceAllMapped(RegExp(r'([A-Za-z])~([A-Za-z])'), (m) => '${m[1]}${m[2]}');
+  out = out.replaceAll('~', '');
+  return out.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
 // ------------------------------------------------------------------------ Lyrica API
@@ -358,69 +371,168 @@ String _yrcToLrc(String y) {
   return sb.toString();
 }
 
+// NetEase refuses or degrades requests that arrive without a Referer, which
+// was one reason it sometimes "was not searched" at all.
+const Map<String, String> _neHeaders = {'Referer': 'https://music.163.com/'};
+
+/// The lyrics of one NetEase song: (text, kind, score bonus), best format
+/// first — word-by-word YRC, karaoke klyric, then plain synced LRC.
+Future<(String, String, int, String)?> _neteaseLyric(Object id) async {
+  var lr = await _get('https://music.163.com/api/song/lyric/v1?id=$id&lv=-1&kv=-1&tv=-1&rv=-1&yv=-1&ytv=-1&yrv=-1', headers: _neHeaders);
+  Object? j2;
+  try {
+    j2 = (lr != null && lr.status == 200) ? jsonDecode(lr.body) : null;
+  } catch (_) {
+    j2 = null;
+  }
+  if (j2 is! Map || (j2['lrc'] == null && j2['yrc'] == null)) {
+    lr = await _get('https://music.163.com/api/song/lyric?id=$id&lv=1&kv=1&tv=-1', headers: _neHeaders);
+    if (lr == null || lr.status != 200) return null;
+    try {
+      j2 = jsonDecode(lr.body);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (j2 is! Map) return null;
+  // The v1 answer was already asked for the romaji version (rv=-1): it
+  // rides along as romalrc, written by NetEase itself and timed to the
+  // same lines — far better romaji than any transliteration of the kanji.
+  var roLrc = '';
+  final rl = j2['romalrc'];
+  if (rl is Map && rl['lyric'] is String && (rl['lyric'] as String).contains('[')) roLrc = rl['lyric'] as String;
+  final yr = j2['yrc'];
+  if (yr is Map && yr['lyric'] is String) {
+    final lrc = _yrcToLrc(yr['lyric'] as String);
+    if (lrc.isNotEmpty) return (lrc, 'word', 260, roLrc);
+  }
+  final k = j2['klyric'];
+  if (k is Map && k['lyric'] is Map) {
+    final lrc = _klyricToLrc(k);
+    if (lrc.isNotEmpty) return (lrc, 'word', 200, roLrc);
+  }
+  if (j2['lrc'] is Map && (j2['lrc'] as Map)['lyric'] is String) {
+    final lrc = (j2['lrc'] as Map)['lyric'] as String;
+    if (lrc.trim().isNotEmpty) return (lrc, 'line', 0, roLrc);
+  }
+  return null;
+}
+
 Future<List<LyricHit>> _netease(String title, String artist, {int durSec = 0}) async {
   final out = <LyricHit>[];
   final q = Uri.encodeComponent('${artist.isNotEmpty ? '$artist ' : ''}$title');
-  final r = await _get('https://music.163.com/api/search/get/web?s=$q&type=1&offset=0&limit=8');
-  if (r == null || r.status != 200) return out;
+  final r = await _get('https://music.163.com/api/search/get/web?s=$q&type=1&offset=0&limit=8', headers: _neHeaders);
+  if (r == null || r.status != 200) {
+    debugPrint('[lyrics] netease search failed: HTTP ${r?.status}');
+    return out;
+  }
   try {
     final j = jsonDecode(r.body);
     final songs = (j is Map && j['result'] is Map) ? (j['result'] as Map)['songs'] as List? : null;
     if (songs == null) return out;
-    for (final s in songs.take(6)) {
-      fetchNext:
-      {
-        if (s is! Map) break fetchNext;
-        final id = s['id'];
-        if (id == null) break fetchNext;
-        final name = (s['name'] ?? '').toString();
-        final ar = s['artists'] is List && (s['artists'] as List).isNotEmpty && (s['artists'] as List)[0] is Map ? ((s['artists'] as List)[0] as Map)['name'].toString() : '';
-        final dur = ((s['duration'] ?? 0) as num).toInt() ~/ 1000;
-        if (durSec > 0 && dur > 0 && (dur - durSec).abs() > 10) break fetchNext;
-
-        var lr = await _get('https://music.163.com/api/song/lyric/v1?id=$id&lv=-1&kv=-1&tv=-1&rv=-1&yv=-1&ytv=-1&yrv=-1');
-        Object? j2;
-        try {
-          j2 = (lr != null && lr.status == 200) ? jsonDecode(lr.body) : null;
-        } catch (_) {
-          j2 = null;
-        }
-        if (j2 is! Map || (j2['lrc'] == null && j2['yrc'] == null)) {
-          lr = await _get('https://music.163.com/api/song/lyric?id=$id&lv=1&kv=1&tv=-1');
-          if (lr == null || lr.status != 200) break fetchNext;
-          j2 = jsonDecode(lr.body);
-        }
-        if (j2 is! Map) break fetchNext;
-        String lrc = '';
-        String kind = 'plain';
-        var bonus = 0;
-        final yr = j2['yrc'];
-        if (yr is Map && yr['lyric'] is String) {
-          lrc = _yrcToLrc(yr['lyric'] as String);
-          if (lrc.isNotEmpty) {
-            kind = 'word';
-            bonus = 260;
-          }
-        }
-        final k = j2['klyric'];
-        if (lrc.isEmpty && k is Map && k['lyric'] is Map) {
-          lrc = _klyricToLrc(k);
-          if (lrc.isNotEmpty) {
-            kind = 'word';
-            bonus = 200;
-          }
-        }
-        if (lrc.isEmpty && j2['lrc'] is Map && (j2['lrc'] as Map)['lyric'] is String) {
-          lrc = (j2['lrc'] as Map)['lyric'] as String;
-          kind = 'line';
-        }
-        if (lrc.trim().isEmpty) break fetchNext;
-        final album = s['album'] is Map ? ((s['album'] as Map)['name'] ?? '').toString() : '';
-        var sc = bonus + (durSec > 0 && dur > 0 && (dur - durSec).abs() <= 2 ? 30 : 0) + (_norm(name) == _norm(title) ? 20 : 0);
-        out.add(LyricHit(name, [ar, album].where((x) => x.toString().isNotEmpty).join(' · '), kind, 'NetEase', lrc, sc));
+    // Rank the candidates instead of trusting the search order and throwing
+    // away every song whose length differs by more than 10 s: an exact title
+    // a few seconds off (another pressing of the same song) beats a
+    // same-length cover, and the old hard cut-off silently discarded real
+    // matches. Lyrics are fetched for the best four candidates only.
+    final cands = <Map<String, dynamic>>[];
+    for (final s in songs) {
+      if (s is! Map || s['id'] == null) continue;
+      final name = (s['name'] ?? '').toString();
+      final ar = s['artists'] is List && (s['artists'] as List).isNotEmpty && (s['artists'] as List)[0] is Map ? ((s['artists'] as List)[0] as Map)['name'].toString() : '';
+      final dur = ((s['duration'] ?? 0) as num).toInt() ~/ 1000;
+      var sc = _norm(name) == _norm(title) ? 20 : 0;
+      if (durSec > 0 && dur > 0) {
+        final d = (dur - durSec).abs();
+        sc += d <= 2 ? 30 : (d <= 5 ? 20 : (d <= 10 ? 5 : -50));
       }
+      final album = s['album'] is Map ? ((s['album'] as Map)['name'] ?? '').toString() : '';
+      cands.add({'id': s['id'], 'name': name, 'ar': ar, 'album': album, 'sc': sc});
+    }
+    cands.sort((a, b) => (b['sc'] as int).compareTo(a['sc'] as int));
+    for (final c in cands.take(4)) {
+      final got = await _neteaseLyric(c['id'] as Object);
+      if (got == null) continue;
+      out.add(LyricHit(c['name'] as String, [c['ar'], c['album']].where((x) => x.toString().isNotEmpty).join(' · '), got.$2, 'NetEase', got.$1, (c['sc'] as int) + got.$3, roLrc: got.$4));
     }
   } catch (_) {}
+  debugPrint('[lyrics] netease: ${out.length} hit(s) for "$title"');
+  return out;
+}
+
+// ------------------------------------------------------------------------ QQ Music (line by line)
+/// Some QQ endpoints answer with a JSONP wrapper even when JSON was asked
+/// for; peel it off so jsonDecode can read the body.
+String _unwrapJsonp(String body) {
+  final b = body.trim();
+  if (b.startsWith('{') || b.startsWith('[')) return b;
+  final i = b.indexOf('(');
+  final j = b.lastIndexOf(')');
+  return (i >= 0 && j > i) ? b.substring(i + 1, j) : b;
+}
+
+Future<List<LyricHit>> _qqmusic(String title, String artist, {int durSec = 0}) async {
+  final out = <LyricHit>[];
+  final q = Uri.encodeComponent('${artist.isNotEmpty ? '$artist ' : ''}$title');
+  final r = await _get('https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=$q&format=json&p=1&n=8', headers: const {'Referer': 'https://y.qq.com/'});
+  if (r == null || r.status != 200) {
+    debugPrint('[lyrics] qq search failed: HTTP ${r?.status}');
+    return out;
+  }
+  try {
+    final j = jsonDecode(_unwrapJsonp(r.body));
+    final list = (j is Map && j['data'] is Map && (j['data'] as Map)['song'] is Map) ? ((j['data'] as Map)['song'] as Map)['list'] as List? : null;
+    if (list == null) return out;
+    // Same ranking as NetEase: exact title and close length first.
+    final cands = <Map<String, dynamic>>[];
+    for (final s in list) {
+      if (s is! Map) continue;
+      final mid = (s['songmid'] ?? '').toString();
+      if (mid.isEmpty) continue;
+      final name = (s['songname'] ?? s['name'] ?? '').toString();
+      final ar = s['singer'] is List ? [for (final a in s['singer'] as List) if (a is Map) (a['name'] ?? '').toString()].where((x) => x.isNotEmpty).join(', ') : '';
+      final dur = ((s['interval'] ?? 0) as num).toInt();
+      var sc = _norm(name) == _norm(title) ? 20 : 0;
+      if (durSec > 0 && dur > 0) {
+        final d = (dur - durSec).abs();
+        sc += d <= 2 ? 30 : (d <= 5 ? 20 : (d <= 10 ? 5 : -50));
+      }
+      cands.add({'mid': mid, 'name': name, 'ar': ar, 'album': (s['albumname'] ?? '').toString(), 'sc': sc});
+    }
+    cands.sort((a, b) => (b['sc'] as int).compareTo(a['sc'] as int));
+    for (final c in cands.take(4)) {
+      // The lyric endpoint answers an empty body without this Referer.
+      final lr = await _get('https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${c['mid']}&format=json&nobase64=1', headers: const {'Referer': 'https://y.qq.com/portal/player.html'});
+      if (lr == null || lr.status != 200) continue;
+      try {
+        final j2 = jsonDecode(_unwrapJsonp(lr.body));
+        if (j2 is! Map) continue;
+        var lrc = (j2['lyric'] ?? '').toString();
+        if (lrc.trim().isEmpty) continue;
+        if (!lrc.contains('[')) {
+          // nobase64 was ignored: the field is still base64 — decode it.
+          try {
+            lrc = utf8.decode(base64.decode(lrc.trim()));
+          } catch (_) {}
+        }
+        lrc = lrc.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#39;', "'");
+        if (lrc.trim().isEmpty) continue;
+        // QQ often keeps a ready-made romaji line set in 'roma' for
+        // Japanese songs — same treatment as NetEase's romalrc.
+        var roLrc = (j2['roma'] ?? '').toString();
+        if (roLrc.trim().isNotEmpty && !roLrc.contains('[')) {
+          try {
+            roLrc = utf8.decode(base64.decode(roLrc.trim()));
+          } catch (_) {
+            roLrc = '';
+          }
+        }
+        if (!roLrc.contains('[')) roLrc = '';
+        out.add(LyricHit(c['name'] as String, [c['ar'], c['album']].where((x) => x.toString().isNotEmpty).join(' · '), 'line', 'QQ Music', lrc, (c['sc'] as int) + 40, roLrc: roLrc));
+      } catch (_) {}
+    }
+  } catch (_) {}
+  debugPrint('[lyrics] qq: ${out.length} hit(s) for "$title"');
   return out;
 }
 
@@ -437,6 +549,10 @@ Future<List<LyricHit>> searchAll(Track t, String? custom) async {
   final out = <LyricHit>[];
 
   final qa = artists.isNotEmpty ? artists.first : '';
+  // The same artist with bracketed extras removed: character songs are
+  // credited "Name (CV: Actor)" in the file, while the lyrics sites usually
+  // list just the name — and the bracket can sink an otherwise exact search.
+  final qaClean = qa.replaceAll(RegExp(r'\s*[(\[（【][^)\]）】]*[)\]）】]\s*'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
   // 1. LRCLIB Search
   final lrclib = () async {
@@ -444,6 +560,9 @@ Future<List<LyricHit>> searchAll(Track t, String? custom) async {
       final urls = <String>['https://lrclib.net/api/search?${_q({'q': q})}'];
       if (custom == null && artists.isNotEmpty) {
         urls.add('https://lrclib.net/api/search?${_q({'track_name': _clean(q), 'artist_name': artists.first})}');
+        if (qaClean.isNotEmpty && qaClean != qa) {
+          urls.add('https://lrclib.net/api/search?${_q({'track_name': _clean(q), 'artist_name': qaClean})}');
+        }
       }
       final got = await Future.wait(urls.map(_get));
       final j = <dynamic>[];
@@ -483,12 +602,15 @@ Future<List<LyricHit>> searchAll(Track t, String? custom) async {
     } catch (_) {}
   }();
 
-  // 2. NetEase Search
+  // 2. NetEase Search (the same variants also feed QQ Music below)
   final variants = <List<String>>[
     [q, qa],
-    if (_clean(q) != q) [_clean(q), qa],
-    if (qa.isNotEmpty) [_clean(q), ''],
+    if (qaClean.isNotEmpty && qaClean != qa) [q, qaClean],
+    if (_clean(q) != q) [_clean(q), qaClean.isNotEmpty ? qaClean : qa],
+    [_clean(q), ''],
   ];
+  final seenVariant = <String>{};
+  variants.removeWhere((v) => !seenVariant.add('${v[0]}|${v[1]}'));
   final seenKey = <String>{};
   final netease = Future.wait(variants.map((v) => _netease(v[0], v[1], durSec: dur).catchError((Object _) => <LyricHit>[]))).then((lists) {
     for (final list in lists) {
@@ -505,15 +627,40 @@ Future<List<LyricHit>> searchAll(Track t, String? custom) async {
     }
   }).catchError((Object _) {});
 
-  // Wait for all 3 to finish in parallel
-  await Future.wait([lrclib, netease, lyrica]);
+  // 4. QQ Music Search — strong where LRCLIB is thin (J-pop and anisong),
+  // line-synced LRC, ranked like NetEase.
+  final qq = Future.wait(variants.take(3).map((v) => _qqmusic(v[0], v[1], durSec: dur).catchError((Object _) => <LyricHit>[]))).then((lists) {
+    for (final list in lists) {
+      for (final h in list) {
+        if (seenKey.add('${h.kind}:${h.lrc.hashCode}')) out.add(h);
+      }
+    }
+  }).catchError((Object _) {});
 
-  // the old extras, only when nothing good was found
+  // Wait for all 4 to finish in parallel
+  await Future.wait([lrclib, netease, lyrica, qq]);
+  debugPrint('[lyrics] search "$q": ${out.length} hit(s) in total');
+
+  // The old extras. They used to run only when the search came back
+  // completely empty — but one stray hit (a drama track from the same
+  // album, sharing not a word with the song) counted as "found" and
+  // blocked them, which is how Uma Musume songs ended up with nothing.
+  // Now they also run when no hit's title plausibly belongs to this song.
   try {
-    if (custom == null && out.isEmpty) {
+    final wantT = _norm(_clean(t.title));
+    bool plausible(LyricHit h) {
+      final ht = _norm(h.title);
+      return wantT.isNotEmpty && ht.isNotEmpty && (ht.contains(wantT) || wantT.contains(ht));
+    }
+    if (custom == null && (out.isEmpty || !out.any(plausible))) {
       final uma = RegExp('ウマ娘|umamusume|WINNING LIVE|STARTING GATE|\\bCV[.．:：]', caseSensitive: false).hasMatch([t.album, t.artist, t.albumArtist, t.title].join(' '));
       if (uma) {
-        final x = await _wikiLyrics(t.title);
+        // The wiki indexes the song under its plain title; the
+        // "(2021 Remastered Version)" tail both hides the page from the
+        // search and fails the page check inside _wikiLyrics.
+        final cleanT = _clean(t.title);
+        var x = await _wikiLyrics(cleanT);
+        if (x == null && cleanT != t.title) x = await _wikiLyrics(t.title);
         if (x != null) out.add(LyricHit(t.title, 'Umamusume Wiki', 'plain', 'Umamusume Wiki', x, 5));
       } else if (artists.isNotEmpty && !hasJp(t.title)) {
         final r = await _get('https://api.lyrics.ovh/v1/${Uri.encodeComponent(artists.first)}/${Uri.encodeComponent(_clean(t.title))}');
@@ -574,7 +721,7 @@ String? _wikiTable(String html) {
 }
 
 Future<String?> _wikiLyrics(String q) async {
-  const api = 'https://umamusu.wiki/api.php';
+  const api = 'https://umamusu.wiki/w/api.php';
   final key = _norm(q);
   final seen = <String>{};
   Future<dynamic> get(Map<String, String> p) async {
@@ -588,7 +735,10 @@ Future<String?> _wikiLyrics(String q) async {
   }
 
   for (final sr in ['"$q"', q]) {
-    final j = await get({'action': 'query', 'list': 'search', 'srsearch': sr, 'srlimit': '4', 'srnamespace': '0'});
+    // srwhat=text is load-bearing: the songs live on pages titled by their
+    // English name ("Tazuna to Kizuna") with the Japanese title only in the
+    // page text — the default search only matches titles and finds nothing.
+    final j = await get({'action': 'query', 'list': 'search', 'srsearch': sr, 'srlimit': '4', 'srnamespace': '0', 'srwhat': 'text'});
     final hits = (j is Map && j['query'] is Map && (j['query'] as Map)['search'] is List) ? (j['query'] as Map)['search'] as List : const [];
     for (final hit in hits) {
       final title = hit is Map ? hit['title'] : null;
@@ -597,7 +747,10 @@ Future<String?> _wikiLyrics(String q) async {
       final html = (p is Map && p['parse'] is Map && (p['parse'] as Map)['text'] is Map) ? ((p['parse'] as Map)['text'] as Map)['*'] : null;
       if (html is String && _norm(_htmlText(html)).contains('japanese$key')) {
         final x = _wikiTable(html);
-        if (x != null) return x;
+        if (x != null) {
+          debugPrint('[lyrics] wiki: lyrics found on "$title" for "$q"');
+          return x;
+        }
       }
     }
   }
@@ -775,6 +928,39 @@ class LyricsController extends ChangeNotifier {
     if (d == null) return 'Those lyrics are empty.';
     d.source = 'Found on ${h.source}';
     app.sp?.setString(_savedKey(t), h.lrc);
+    // Ready-made romaji from the provider (NetEase romalrc, QQ roma):
+    // line it up with the lyric lines by timestamp and keep it, so the
+    // per-line transliteration only has to fill the gaps it misses.
+    if (h.roLrc.isNotEmpty) {
+      final rd = buildLyrics(h.roLrc);
+      if (rd != null) {
+        final timed = rd.lines.where((l) => l.ms != null && l.text.isNotEmpty).toList();
+        var filled = 0;
+        for (final l in d.lines) {
+          if (l.ms == null || l.text.isEmpty) continue;
+          LyricLine? best;
+          var bestDiff = 900;
+          for (final r in timed) {
+            final diff = (r.ms! - l.ms!).abs();
+            if (diff < bestDiff) {
+              bestDiff = diff;
+              best = r;
+            }
+          }
+          if (best != null) {
+            final s = _cleanRomaji(best.text);
+            if (s.isNotEmpty) {
+              l.ro = s[0].toUpperCase() + s.substring(1);
+              filled++;
+            }
+          }
+        }
+        if (filled > 0) {
+          debugPrint('[lyrics] romaji from ${h.source}: $filled line(s)');
+          app.sp?.setString(_roKey(t), jsonEncode({'h': _hash(d.lines.map((l) => l.text).join('\n')), 'ro': [for (final l in d.lines) l.ro ?? '']}));
+        }
+      }
+    }
     _gen++;
     data = d;
     state = 'ready';
@@ -958,7 +1144,7 @@ class LyricsController extends ChangeNotifier {
           if (k >= web.length) return;
           final i = web[k];
           final r = await _gtx(d.lines[i].text, 'en', sl: 'ja', rm: true);
-          var s = r?.translit.trim() ?? '';
+          var s = _cleanRomaji(r?.translit ?? '');
           if (s.isEmpty && r == null) s = romanizeOffline(d.lines[i].text) ?? '';
           if (s.isNotEmpty) {
             d.lines[i].ro = s[0].toUpperCase() + s.substring(1);

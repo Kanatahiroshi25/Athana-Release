@@ -5,9 +5,11 @@ import 'design.dart';
 import 'models.dart';
 import 'widgets.dart';
 import 'screens/online_find.dart';
+import 'fa.dart';
 
 /// "Edit title / artist": your own title and artist for one song, or one artist name for a whole group of songs.
-/// Nothing is written to the files.
+/// Saving writes the tags into the files themselves (see AppState.saveSongEdit);
+/// only when a file cannot be written does the edit stay on this phone, as before.
 Future<void> showEditDialog(BuildContext context, AppState state, {Track? track, List<Track>? group}) {
   final accent = accentOf(state);
   final isGroup = track == null;
@@ -24,6 +26,11 @@ Future<void> showEditDialog(BuildContext context, AppState state, {Track? track,
     artistHint = names.length > 1 ? 'Several artists — type one name for all' : (list.isNotEmpty && list.first.baseArtist.isNotEmpty ? list.first.baseArtist : 'Artist');
   }
   final artistC = TextEditingController(text: artistStart);
+  final albumC = TextEditingController(text: track?.album ?? '');
+  final albumArtistC = TextEditingController(text: track?.albumArtist ?? '');
+  final genreC = TextEditingController(text: track?.genre ?? '');
+  final yearC = TextEditingController(text: track?.year ?? '');
+  final composerC = TextEditingController(text: track?.composer ?? '');
 
   InputDecoration field(String hint) => InputDecoration(
         hintText: hint,
@@ -74,10 +81,10 @@ Future<void> showEditDialog(BuildContext context, AppState state, {Track? track,
                   style: TextStyle(fontSize: 13, letterSpacing: 3.2, fontWeight: FontWeight.w800, color: Colors.white.withAlpha(128)),
                 ),
               ),
-              IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(d).pop()),
+              IconButton(visualDensity: VisualDensity.compact, icon: const FaIcon(Fa.close_rounded), onPressed: () => Navigator.of(d).pop()),
             ]),
             const SizedBox(height: 2),
-            Text('Saved on this phone only. Your files are not changed.', style: TextStyle(fontSize: 12.5, color: Colors.white.withAlpha(100))),
+            Text('Saved into the file itself — the change stays in every app.', style: TextStyle(fontSize: 12.5, color: Colors.white.withAlpha(100))),
             const SizedBox(height: 16),
             if (!isGroup) ...[
               label('Title'),
@@ -91,6 +98,23 @@ Future<void> showEditDialog(BuildContext context, AppState state, {Track? track,
             ],
             label('Artist'),
             TextField(controller: artistC, autofocus: isGroup, decoration: field(artistHint)),
+            if (!isGroup) ...[
+              const SizedBox(height: 14),
+              label('Album'),
+              TextField(controller: albumC, decoration: field(track.baseAlbum.isNotEmpty ? track.baseAlbum : 'Album')),
+              const SizedBox(height: 14),
+              label('Album artist'),
+              TextField(controller: albumArtistC, decoration: field('Album artist')),
+              const SizedBox(height: 14),
+              label('Genre'),
+              TextField(controller: genreC, decoration: field('Genre')),
+              const SizedBox(height: 14),
+              label('Year'),
+              TextField(controller: yearC, keyboardType: TextInputType.number, decoration: field(track.baseYear.isNotEmpty ? track.baseYear : 'Year')),
+              const SizedBox(height: 14),
+              label('Composer'),
+              TextField(controller: composerC, decoration: field('Composer')),
+            ],
             const SizedBox(height: 16),
             label('Cover'),
             StatefulBuilder(builder: (BuildContext c, StateSetter set) {
@@ -130,14 +154,12 @@ Future<void> showEditDialog(BuildContext context, AppState state, {Track? track,
               const Spacer(),
               seg('Cancel', () => Navigator.of(d).pop()),
               const SizedBox(width: 8),
-              seg('Save', () {
-                if (isGroup) {
-                  state.editArtistOf(list, artistC.text);
-                } else {
-                  state.editSong(track, titleC.text, artistC.text);
-                }
-                Navigator.of(d).pop();
-                toast(context, isGroup ? 'Artist saved' : 'Saved');
+              seg('Save', () async {
+                final msg = isGroup
+                    ? await state.saveArtistToFiles(list, artistC.text)
+                    : await state.saveSongEdit(track, title: titleC.text, artist: artistC.text, album: albumC.text, albumArtist: albumArtistC.text, genre: genreC.text, year: yearC.text, composer: composerC.text);
+                if (d.mounted) Navigator.of(d).pop();
+                if (context.mounted) toast(context, msg);
               }, primary: true),
             ]),
           ]),

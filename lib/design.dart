@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'fa.dart';
 
 // The look of the Athana web app, in Flutter: near-black with two soft glows, glass cards,
 // gradient headline, pill buttons, coloured tiles.
@@ -11,6 +12,16 @@ import 'package:flutter/material.dart';
 const Color kBg = Color(0xFF07060C);
 const Color kPanel = Color(0xFF1B1A20);
 const Color kSheet = Color(0xFF1D1D20);
+
+/// Text contrast tokens (UI/UX audit).
+/// Secondary text on the dark, gradient-tinted background used to sit at
+/// alpha 100-128 (~40-50% white), which falls below WCAG AA for small text
+/// (needs roughly >= 160 alpha on these backgrounds). Use these instead:
+/// - [kTextSecondaryAlpha] for artist / album / subtitle lines users must read
+/// - [kTextTertiaryAlpha] for durations, counts and other supporting numbers
+/// Decorative elements may stay fainter; readable text may not.
+const int kTextSecondaryAlpha = 178; // ~70% white
+const int kTextTertiaryAlpha = 165; // ~65% white
 
 /// The lighter partner of the accent colour (used for highlights and the active tab).
 Color lighter(Color a) => Color.lerp(a, Colors.white, 0.42)!;
@@ -309,7 +320,7 @@ class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
 
 /// Small rounded label with an optional icon ("3 songs", "1 min").
 class InfoChip extends StatelessWidget {
-  final IconData? icon;
+  final FaIconData? icon;
   final String label;
   final bool highlight;
   const InfoChip({super.key, this.icon, required this.label, this.highlight = false});
@@ -326,7 +337,7 @@ class InfoChip extends StatelessWidget {
         border: highlight ? null : Border.all(color: Colors.white.withAlpha(26)),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 6)],
+        if (icon != null) ...[FaIcon(icon, size: 13, color: fg), const SizedBox(width: 6)],
         Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg)),
       ]),
     );
@@ -336,7 +347,7 @@ class InfoChip extends StatelessWidget {
 /// The round-ended action button: filled with the accent gradient, or "ghost" (glassy).
 class Cta extends StatelessWidget {
   final String label;
-  final IconData icon;
+  final FaIconData icon;
   final VoidCallback? onTap;
   final Color accent;
   final bool ghost, compact;
@@ -365,7 +376,7 @@ class Cta extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: compact ? 18 : 22, vertical: compact ? 10 : 13),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: compact ? 16 : 17, color: fg),
+                FaIcon(icon, size: compact ? 16 : 17, color: fg),
                 const SizedBox(width: 9),
                 Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: compact ? 13 : 14, color: fg)),
               ]),

@@ -3,18 +3,18 @@ import 'package:flutter/services.dart';
 
 import 'app_state.dart';
 import 'changelog.dart';
-import 'updates.dart';
 import 'design.dart';
+import 'nav_bar.dart';
 import 'native.dart';
+import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/now_playing_screen.dart';
-import 'screens/queue_screen.dart';
 import 'screens/settings_screen.dart';
-// (the YouTube section now lives inside the Home page)
-import 'screens/home_screen.dart'; // <-- ADDED
+import 'updates.dart';
 import 'widgets.dart';
+import 'fa.dart';
 
-/// The tabs: Home, Library, Playing, Queue, YouTube, Settings. Each list has its own search.
+/// Main app shell: 3-tab bottom bar (Home, Library, Playing) with Settings accessible from the top-right Library header.
 class Shell extends StatefulWidget {
   final AppState state;
   const Shell({super.key, required this.state});
@@ -25,11 +25,11 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   AppState get state => widget.state;
+  double _miniH = 0; // height of the mini player, so Library and Settings can scroll past it
 
   @override
   void initState() {
     super.initState();
-    // After an install or update, show what is new once.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final sp = state.sp;
       if (sp == null || !mounted) return;
@@ -37,24 +37,22 @@ class _ShellState extends State<Shell> {
       if (seen != kVersion) {
         sp.setString('athana_seen', kVersion);
         if (seen == null) {
-          showWelcome(context, state); // a fresh install: say hello
+          showWelcome(context, state);
         } else {
-          showWhatsNew(context, state, first: true); // an update: show what changed
+          showWhatsNew(context, state, first: true);
         }
-        maybeAskSupport(context, state, ask: false); // only counts this launch
+        maybeAskSupport(context, state, ask: false);
       } else {
         if (DateTime.now().millisecondsSinceEpoch - state.prefs.lastUpdateCheck > 20 * 3600 * 1000) {
-          await checkForUpdate(context, state); // quietly, at most once a day
+          await checkForUpdate(context, state);
         }
-        if (mounted) maybeAskSupport(context, state); // rarely, and only when nothing else is open
+        if (mounted) maybeAskSupport(context, state);
       }
     });
   }
 
-  /// Keys from a hardware keyboard or a Bluetooth remote (Settings → Controls lists them).
   KeyEventResult _key(FocusNode node, KeyEvent e) {
     if (e is KeyUpEvent || !state.prefs.kbd) return KeyEventResult.ignored;
-    // Typing in the search box must not trigger shortcuts.
     if (FocusManager.instance.primaryFocus?.context?.widget is EditableText) return KeyEventResult.ignored;
     final kb = HardwareKeyboard.instance;
     if (kb.isControlPressed || kb.isAltPressed || kb.isMetaPressed) return KeyEventResult.ignored;
@@ -69,7 +67,7 @@ class _ShellState extends State<Shell> {
     } else if (k == LogicalKeyboardKey.arrowDown) {
       Native.volume(-1);
     } else if (!first) {
-      return KeyEventResult.ignored; // the rest act once per press, not on key repeat
+      return KeyEventResult.ignored;
     } else if (k == LogicalKeyboardKey.space) {
       state.togglePlay();
     } else if (k == LogicalKeyboardKey.keyN) {
@@ -106,11 +104,12 @@ class _ShellState extends State<Shell> {
       builder: (BuildContext context, Widget? _) {
         final accent = accentOf(state);
         final mq = MediaQuery.of(context);
-        // A wide, short screen (a phone on its side): the tabs go to the left edge and the whole height is for the music.
         final land = mq.orientation == Orientation.landscape && mq.size.width >= 560;
         return ValueListenableBuilder<int>(
           valueListenable: kTab,
-          builder: (BuildContext context, int tab, Widget? w) {
+          builder: (BuildContext context, int rawTab, Widget? w) {
+            // Map legacy tab 2 (Queue/MiniPlayer tap) to 1 (NowPlayingScreen)
+            final tab = rawTab == 2 ? 1 : rawTab;
             return PopScope(
               canPop: false,
               onPopInvokedWithResult: (bool didPop, Object? result) {
@@ -121,52 +120,141 @@ class _ShellState extends State<Shell> {
                   Native.moveToBack();
                 }
               },
-              child: Scaffold(
-                backgroundColor: kBg,
-                body: Backdrop(
-                  accent: accent,
-                  // Settings has its own calm, flat background like the web version.
-                  child: Material(
-                    color: tab == 3 ? kPanel : Colors.transparent,
-                    child: SafeArea(
-                      bottom: land,
-                      child: Row(children: [
-                        if (land && !(state.prefs.focus && tab == 1))
-                          _NavRail(
-                            index: tab,
-                            accent: accent,
-                            onTap: (int i) {
-                              tapFeedback(state);
-                              kTab.value = i;
-                            },
-                          ),
-                        Expanded(
-                          child: Column(children: [
-                            Expanded(
-                              child: IndexedStack(index: tab, children: [
-                                LibraryScreen(state: state), // 0
-                                NowPlayingScreen(state: state), // 1
-                                QueueScreen(state: state), // 2
-                                SettingsScreen(state: state), // 3
-                                const SizedBox.shrink(), // 4 (the YouTube section lives inside Home now)
-                                HomeScreen(accent: accent), // 5
-                              ]),
+              // The wallpaper sits behind everything, nav bar included, so there is no dark strip under the bar.
+              child: Backdrop(
+                accent: accent,
+                child: Scaffold(
+                  backgroundColor: Colors.transparent,
+                  extendBody: true,
+                  body: Builder(
+                    builder: (BuildContext bc) {
+                      final hasNav = !(land || (state.prefs.focus && tab == 1));
+                      // With extendBody the body runs behind the bottom bar, so screens
+                      // must be told the *full* height of everything floating at the
+                      // bottom: nav bar + system inset + mini player.
+                      // BUG FIX (UI/UX audit): this used to be only the system inset
+                      // (MediaQuery.padding.bottom, ~0-24 px), so the ~74 px nav bar
+                      // was never reserved and it covered the end of every list —
+                      // e.g. "Recently Added & Tracks" in the Library screenshot.
+                      final systemBottom = MediaQuery.of(bc).padding.bottom;
+                      final navBarH = hasNav ? kOrbitNavBarHeight + systemBottom : 0.0;
+                      final miniBottom = hasNav ? navBarH : systemBottom;
+                      final showMini = tab != 1 && tab != 5;
+                      // GAP FIX: in portrait the mini player is *docked* in the
+                      // bottomNavigationBar column, directly above the nav bar
+                      // (see below), instead of being positioned in the body by
+                      // manual height math. The old calculation stacked the nav
+                      // height + system inset on top of a nav bar that already
+                      // handles the inset itself, so the mini player floated
+                      // far above the bar with a big empty gap between them.
+                      // Docked, the total gap is 8 dp (6 inside the mini
+                      // player's own padding + a 2 dp spacer in that column).
+                      // (The ArchiveTune full-width nav bar was reverted on
+                      // 2026-11-30: the user wants their own nav bar design.)
+                      final dockMini = showMini && hasNav;
+                      // Every tab runs underneath the see-through bar (and the mini player), so there is no dead strip.
+                      // The screens are told how much room the bar takes through MediaQuery padding.
+                      final under = hasNav;
+                      final overlayH = navBarH + (showMini ? _miniH + (dockMini ? 2.0 : 0.0) : 0.0);
+                      final padB = under ? 0.0 : overlayH;
+                      final mqB = under ? overlayH : 0.0;
+                      final mq0 = MediaQuery.of(bc);
+                      return Material(
+                        color: Colors.transparent,
+                        child: SafeArea(
+                          bottom: land,
+                          child: MediaQuery.removePadding(
+                            context: bc,
+                            removeBottom: hasNav,
+                            child: Row(
+                              children: [
+                                if (land && !(state.prefs.focus && tab == 1))
+                                  _NavRail(
+                                    index: tab,
+                                    accent: accent,
+                                    onTap: (int i) {
+                                      tapFeedback(state);
+                                      kTab.value = i;
+                                    },
+                                  ),
+                                Expanded(
+                                  child: Stack(
+                                    children: [
+                                      Positioned.fill(
+                                        child: Padding(
+                                          padding: EdgeInsets.only(bottom: padB),
+                                          child: MediaQuery(
+                                            data: under ? mq0.copyWith(padding: mq0.padding.copyWith(bottom: mqB)) : mq0,
+                                            child: IndexedStack(
+                                              index: tab,
+                                              children: [
+                                                LibraryScreen(state: state), // 0: Library
+                                                NowPlayingScreen(state: state), // 1: Playing
+                                                NowPlayingScreen(state: state), // 2: Fallback to Playing
+                                                SettingsScreen(state: state), // 3: Settings (opened from Library top-right gear)
+                                                const SizedBox.shrink(), // 4: Unused
+                                                HomeScreen(accent: accent), // 5: Home (YouTube Music)
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      // Only the non-docked case (landscape, where
+                                      // there is a side rail instead of a bottom bar)
+                                      // still floats the mini player in the body.
+                                      if (showMini && !dockMini)
+                                        Positioned(
+                                          left: 0,
+                                          right: 0,
+                                          bottom: miniBottom,
+                                          child: _Measure(
+                                            onHeight: (double h) {
+                                              if ((h - _miniH).abs() > 0.5 && mounted) setState(() => _miniH = h);
+                                            },
+                                            child: MiniPlayer(state: state, docked: true),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                            // The YouTube tab and the Player tab have their own player
-                            if (tab != 1 && tab != 5) MiniPlayer(state: state),
-                          ]),
+                          ),
                         ),
-                      ]),
-                    ),
+                      );
+                    },
                   ),
-                ),
-                bottomNavigationBar: (land || (state.prefs.focus && tab == 1)) ? null : _NavBar(
-                  index: tab,
-                  accent: accent,
-                  onTap: (int i) {
-                    tapFeedback(state);
-                    kTab.value = i;
-                  },
+                  bottomNavigationBar: (land || (state.prefs.focus && tab == 1))
+                      ? null
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // Mini player docked directly above the nav bar:
+                            // one column, one fixed small gap, no height guessing.
+                            if (tab != 1 && tab != 5 && state.current != null) ...[
+                              _Measure(
+                                onHeight: (double h) {
+                                  if ((h - _miniH).abs() > 0.5 && mounted) setState(() => _miniH = h);
+                                },
+                                // The docked MiniPlayer sizes itself to the
+                                // nav bar width (see widgets.dart).
+                                child: MiniPlayer(state: state, docked: true),
+                              ),
+                              // Total gap above the nav pill is 8 dp: the
+                              // mini player's own 6 dp bottom padding + 2 here.
+                              const SizedBox(height: 2),
+                            ],
+                            _NavBar(
+                              index: tab,
+                              accent: accent,
+                              playing: state.playing,
+                              onTap: (int i) {
+                                tapFeedback(state);
+                                kTab.value = i;
+                              },
+                            ),
+                          ],
+                        ),
                 ),
               ),
             );
@@ -177,7 +265,7 @@ class _ShellState extends State<Shell> {
   }
 }
 
-/// The tabs in a column at the left edge, used when the phone is held sideways.
+/// Side navigation rail for landscape orientation (Home, Library, Playing + top-level Settings icon at bottom).
 class _NavRail extends StatelessWidget {
   final int index;
   final Color accent;
@@ -188,102 +276,119 @@ class _NavRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = lighter(accent);
     return Container(
-      width: 68,
+      width: 72,
       decoration: BoxDecoration(
         color: const Color(0xF2090810),
         border: Border(right: BorderSide(color: Colors.white.withAlpha(15))),
       ),
       child: Material(
         type: MaterialType.transparency,
-        child: Column(children: [
-          for (final i in _NavBar._order)
-            Expanded(
-              child: InkWell(
-                onTap: () => onTap(i),
-                child: Stack(alignment: Alignment.centerLeft, children: [
-                  if (i == index)
-                    FractionallySizedBox(
-                      heightFactor: 0.4,
-                      child: Container(
-                        width: 2,
-                        decoration: BoxDecoration(color: l, borderRadius: BorderRadius.circular(2), boxShadow: [BoxShadow(color: accent, blurRadius: 12)]),
+        child: Column(
+          children: [
+            for (final i in _NavBar._order)
+              Expanded(
+                child: InkWell(
+                  onTap: () => onTap(i),
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      width: 52,
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      decoration: BoxDecoration(
+                        color: i == index ? accent.withAlpha(46) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          FaIcon(
+                            i == index ? _NavBar._iconsOn[i] : _NavBar._icons[i],
+                            size: 23,
+                            color: i == index ? l : Colors.white.withAlpha(140),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _NavBar._labels[i],
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: i == index ? l : Colors.white.withAlpha(140),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  Center(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(_NavBar._icons[i], size: 22, color: i == index ? l : Colors.white.withAlpha(128)),
-                      const SizedBox(height: 2),
-                      Text(_NavBar._labels[i], style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: i == index ? l : Colors.white.withAlpha(128))),
-                    ]),
                   ),
-                ]),
+                ),
               ),
-            ),
-        ]),
+          ],
+        ),
       ),
     );
   }
 }
 
+/// 3-tab bottom bar (Home, Library, Playing). The look lives in nav_bar.dart; the icons and order live here.
 class _NavBar extends StatelessWidget {
   final int index;
   final Color accent;
+  final bool playing;
   final ValueChanged<int> onTap;
-  const _NavBar({required this.index, required this.accent, required this.onTap});
+  const _NavBar({required this.index, required this.accent, required this.playing, required this.onTap});
 
-  static const List<IconData> _icons = [
-    Icons.grid_view_rounded, // 0 Library
-    Icons.headphones_rounded, // 1 Playing
-    Icons.menu_rounded, // 2 Queue
-    Icons.settings_rounded, // 3 Settings
-    Icons.smart_display_rounded, // 4 YouTube
-    Icons.home_rounded, // 5 Home <-- ADDED
+  static const List<FaIconData> _icons = [
+    Fa.grid_view_outlined, // 0 Library
+    Fa.headphones_outlined, // 1 Playing
+    Fa.queue_music_rounded, // 2 Queue
+    Fa.settings_outlined, // 3 Settings
+    Fa.smart_display_outlined, // 4 YouTube
+    Fa.home_outlined, // 5 Home
   ];
-  static const List<String> _labels = ['Library', 'Playing', 'Queue', 'Settings', 'YouTube', 'Home']; // <-- ADDED 'Home'
+  static const List<FaIconData> _iconsOn = [
+    Fa.grid_view_rounded,
+    Fa.headphones_rounded,
+    Fa.queue_music_rounded,
+    Fa.settings_rounded,
+    Fa.smart_display_rounded,
+    Fa.home_rounded,
+  ];
+  static const List<String> _labels = ['Library', 'Playing', 'Queue', 'Settings', 'YouTube', 'Home'];
 
-  /// The order on screen: Home, Library, Playing, Queue, YouTube, Settings
-  static const List<int> _order = [5, 0, 1, 2, 3];
+  /// Strictly 3 bottom tabs: Home (5), Library (0), Playing (1). Settings lives in the top-right Library header.
+  static const List<int> _order = [5, 0, 1];
 
   @override
   Widget build(BuildContext context) {
-    final l = lighter(accent);
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xF2090810),
-        border: Border(top: BorderSide(color: Colors.white.withAlpha(15))),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: SafeArea(
-          top: false,
-          child: Row(children: [
-            for (final i in _NavBar._order)
-              Expanded(
-                child: InkWell(
-                  onTap: () => onTap(i),
-                  child: Stack(alignment: Alignment.topCenter, children: [
-                    if (i == index)
-                      FractionallySizedBox(
-                        widthFactor: 0.36,
-                        child: Container(
-                          height: 2,
-                          decoration: BoxDecoration(color: l, borderRadius: BorderRadius.circular(2), boxShadow: [BoxShadow(color: accent, blurRadius: 12)]),
-                        ),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(_icons[i], size: 22, color: i == index ? l : Colors.white.withAlpha(128)),
-                        const SizedBox(height: 3),
-                        Text(_labels[i], style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.4, color: i == index ? l : Colors.white.withAlpha(128))),
-                      ]),
-                    ),
-                  ]),
-                ),
-              ),
-          ]),
-        ),
-      ),
+    return OrbitNavBar(
+      items: [for (final i in _order) NavItem(_icons[i], _iconsOn[i], _labels[i], i)],
+      index: index,
+      accent: accent,
+      playing: playing,
+      playingTab: 1,
+      onTap: onTap,
     );
+  }
+}
+
+/// Tells its parent how tall the child is once it has been laid out.
+class _Measure extends StatefulWidget {
+  final ValueChanged<double> onHeight;
+  final Widget child;
+  const _Measure({required this.onHeight, required this.child});
+
+  @override
+  State<_Measure> createState() => _MeasureState();
+}
+
+class _MeasureState extends State<_Measure> {
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final box = context.findRenderObject();
+      if (box is RenderBox && box.hasSize) widget.onHeight(box.size.height);
+    });
+    return widget.child;
   }
 }

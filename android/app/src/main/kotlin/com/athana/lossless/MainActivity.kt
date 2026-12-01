@@ -179,8 +179,10 @@ class MainActivity : FlutterActivity() {
                 "pickFolder" -> {
                     if (pending != null) { result.error("busy", "A picker is already open.", null); return }
                     pending = result
+                    // WRITE is requested too (added 2026-11-30): the tag editor writes into the files themselves.
+                    // Folders linked before this change stay read-only until the user picks them once more.
                     val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
                     )
                     if (call.argument<Boolean>("drive") == true) {
                         // Open Android's picker on Google Drive (the Drive app provides it). Without the app there is nothing to open.
@@ -204,7 +206,7 @@ class MainActivity : FlutterActivity() {
                         type = "*/*"
                         putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/ogg", "application/octet-stream"))
                         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                         if (drive && Build.VERSION.SDK_INT >= 26) {
                             // Open the picker where the person last picked Drive songs, or on Drive itself the first time.
                             val last = getSharedPreferences("athana_native", MODE_PRIVATE).getString("driveInit", null)
@@ -223,16 +225,31 @@ class MainActivity : FlutterActivity() {
                 }
                 "releaseTree" -> {
                     try {
-                        contentResolver.releasePersistableUriPermission(Uri.parse(call.argument<String>("tree")!!), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        contentResolver.releasePersistableUriPermission(Uri.parse(call.argument<String>("tree")!!), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                     } catch (_: Exception) { }
                     result.success(null)
                 }
                 "meta" -> {
                     val uri = eff(Uri.parse(call.argument<String>("uri")!!))
                     val folderArt = call.argument<String>("folderArt") ?: ""
+                    val dId = call.argument<String>("driveId") ?: ""
+                    val dTok = call.argument<String>("driveToken") ?: ""
                     worker.execute {
-                        val m = try { readMeta(uri, folderArt) } catch (e: Exception) { HashMap<String, Any>() }
+                        val m = try { readMeta(uri, folderArt, dId, dTok) } catch (e: Exception) { HashMap<String, Any>() }
                         ui.post { result.success(m) }
+                    }
+                }
+                "writeTags" -> {
+                    // Writes title/artist/… (and optionally a new cover) into the file itself — see TagWriter.
+                    // Answers {ok: true} or {ok: false, error: "noperm" | "unsupported" | "io"}.
+                    val uri = eff(Uri.parse(call.argument<String>("uri")!!))
+                    val name = call.argument<String>("name") ?: ""
+                    val fields = call.argument<Map<String, String>>("fields") ?: emptyMap()
+                    val cover = call.argument<ByteArray>("cover")
+                    val clearCover = call.argument<Boolean>("clearCover") ?: false
+                    worker.execute {
+                        val err = try { TagWriter.write(this, uri, name, fields, cover, clearCover) } catch (e: Exception) { "io" }
+                        ui.post { result.success(hashMapOf("ok" to (err == null), "error" to (err ?: ""))) }
                     }
                 }
                 "play" -> {
@@ -244,7 +261,9 @@ class MainActivity : FlutterActivity() {
                         call.argument<String>("artist") ?: "",
                         call.argument<String>("album") ?: "",
                         call.argument<String>("art") ?: "",
-                        call.argument<Boolean>("aiff") ?: false
+                        call.argument<Boolean>("aiff") ?: false,
+                        call.argument<String>("driveId") ?: "",
+                        call.argument<String>("driveToken") ?: ""
                     )
                     result.success(null)
                 }
@@ -719,7 +738,7 @@ class MainActivity : FlutterActivity() {
     private fun handleTree(res: MethodChannel.Result, tree: Uri?) {
         if (tree == null) { res.success(null); return }
         var kept = true
-        try { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { kept = false }
+        try { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) { kept = false }
         scanner.execute {
             val found = try { scanFolder(tree) } catch (e: Exception) { android.util.Log.e("Athana", "folder scan failed", e); null }
             ui.post {
@@ -739,7 +758,7 @@ class MainActivity : FlutterActivity() {
                 recoverFailed.remove(u.toString())
                 var kept = true
                 try {
-                    contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                     android.util.Log.i("Athana", "picked ok, permission kept: $u")
                 } catch (e: Exception) {
                     kept = false
@@ -822,23 +841,29 @@ class MainActivity : FlutterActivity() {
     }
 
     // ------------------------------------------------------------------ song details and covers
-    private fun readMeta(uri: Uri, folderArt: String): HashMap<String, Any> {
+    private fun readMeta(uri: Uri, folderArt: String, driveId: String = "", driveToken: String = ""): HashMap<String, Any> {
         val out = HashMap<String, Any>()
         var embedded: ByteArray? = null
+        // A Drive song with no copy on the phone (the uri is still its content
+        // link): read the tags through the Drive API by ranges — a few KB —
+        // instead of through the link, whose provider downloads the whole
+        // file before a single tag can be read. That download was why a
+        // streamed song showed its file name and "Unknown artist" for so long.
+        val reader = if (driveId.isNotEmpty() && driveToken.isNotEmpty() && (uri.scheme == "content" || uri.scheme == "drive")) DriveRangeReader(driveToken, driveId) else null
         val r = MediaMetadataRetriever()
         try {
-            r.setDataSource(this, uri)
+            if (reader != null) r.setDataSource(DriveMediaDataSource(reader)) else r.setDataSource(this, uri)
             r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.let { out["title"] = it }
             (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))?.let { out["artist"] = it }
             r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.let { out["album"] = it }
-            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { out["durationMs"] = it }
+            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0 }?.let { out["durationMs"] = it }
             r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.let { out["albumArtist"] = it }
             r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.let { out["genre"] = it }
             (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR) ?: r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE))?.let { out["year"] = it }
             r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER)?.let { out["composer"] = it }
             if (Build.VERSION.SDK_INT >= 31) {
-                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()?.let { out["rate"] = it }
-                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()?.let { out["bits"] = it }
+                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()?.takeIf { it > 0 }?.let { out["rate"] = it }
+                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()?.takeIf { it > 0 }?.let { out["bits"] = it }
             }
             embedded = r.embeddedPicture
         } catch (_: Exception) {
@@ -847,9 +872,11 @@ class MainActivity : FlutterActivity() {
             try { r.release() } catch (_: Exception) { }
         }
         // AIFF / WAV keep their tags and cover in an "ID3 " chunk that Android's own reader cannot see
-        if (embedded == null || !out.containsKey("title") || !out.containsKey("artist")) {
+        // (also when the length, sample rate or bit depth is still missing: Android reports 0 for AIFF, and 0 counts as missing)
+        if (embedded == null || !out.containsKey("title") || !out.containsKey("artist") ||
+            !out.containsKey("rate") || !out.containsKey("bits") || !out.containsKey("durationMs")) {
             try {
-                ContainerTags.read(this, uri)?.let { t ->
+                (if (reader != null) ContainerTags.read(reader) else ContainerTags.read(this, uri))?.let { t ->
                     if (embedded == null) embedded = t.picture
                     if (!out.containsKey("title")) t.title?.takeIf { it.isNotBlank() }?.let { out["title"] = it }
                     if (!out.containsKey("artist")) t.artist?.takeIf { it.isNotBlank() }?.let { out["artist"] = it }
@@ -864,10 +891,20 @@ class MainActivity : FlutterActivity() {
                 }
             } catch (_: Exception) { }
         }
+        // AIFF: the same reader that plays the song tells the sample rate, bit depth and length (Android cannot)
+        if (!out.containsKey("rate") || !out.containsKey("bits") || !out.containsKey("durationMs")) {
+            try {
+                (if (reader != null) AiffWavDataSource.probeDrive(this, driveToken, driveId) else AiffWavDataSource.probe(this, uri))?.let { a ->
+                    if (!out.containsKey("rate") && a[0] > 0) out["rate"] = a[0]
+                    if (!out.containsKey("bits") && a[1] > 0) out["bits"] = a[1]
+                    if (!out.containsKey("durationMs") && a[2] > 0) out["durationMs"] = a[2].toLong()
+                }
+            } catch (_: Exception) { }
+        }
         // Android 11 and older cannot tell the sample rate or bit depth of a song, so a FLAC file is read here directly.
         if (!out.containsKey("rate") || !out.containsKey("bits")) {
             try {
-                flacInfo(uri)?.let { fi ->
+                (if (reader != null) flacInfo(reader) else flacInfo(uri))?.let { fi ->
                     if (!out.containsKey("rate")) out["rate"] = fi[0]
                     if (!out.containsKey("bits")) out["bits"] = fi[1]
                     if (!out.containsKey("durationMs") && fi[0] > 0 && fi[2] > 0) out["durationMs"] = fi[2].toLong() * 1000L / fi[0]
@@ -877,7 +914,7 @@ class MainActivity : FlutterActivity() {
         if (!out.containsKey("rate")) {
             val ex = android.media.MediaExtractor()
             try {
-                ex.setDataSource(this, uri, null)
+                if (reader != null) ex.setDataSource(DriveMediaDataSource(reader)) else ex.setDataSource(this, uri, null)
                 if (ex.trackCount > 0) {
                     val f = ex.getTrackFormat(0)
                     if (f.containsKey(android.media.MediaFormat.KEY_SAMPLE_RATE)) out["rate"] = f.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
@@ -928,10 +965,45 @@ class MainActivity : FlutterActivity() {
             val rate = ((b[o + 10].toInt() and 0xFF) shl 12) or ((b[o + 11].toInt() and 0xFF) shl 4) or ((b[o + 12].toInt() and 0xFF) shr 4)
             val bits = ((((b[o + 12].toInt() and 0x01) shl 4) or ((b[o + 13].toInt() and 0xFF) shr 4)) + 1)
             val total = ((b[o + 13].toLong() and 0x0FL) shl 32) or ((b[o + 14].toLong() and 0xFFL) shl 24) or
-                ((b[o + 15].toLong() and 0xFFL) shl 16) or ((b[o + 16].toLong() and 0xFFL) shl 8) or (b[o + 17].toLong() and 0xFFL)
+                    ((b[o + 15].toLong() and 0xFFL) shl 16) or ((b[o + 16].toLong() and 0xFFL) shl 8) or (b[o + 17].toLong() and 0xFFL)
             if (rate <= 0) return null
             return intArrayOf(rate, bits, if (total > Int.MAX_VALUE) Int.MAX_VALUE else total.toInt())
         }
+    }
+
+    /** [flacInfo] for a Drive file: the same first bytes, fetched by ranges. */
+    private fun flacInfo(reader: DriveRangeReader): IntArray? {
+        var pos = 0L
+        fun readFull(b: ByteArray, len: Int): Boolean {
+            var n = 0
+            while (n < len) {
+                val r = reader.readAt(pos, b, n, len - n)
+                if (r <= 0) return false
+                n += r
+                pos += r
+            }
+            return true
+        }
+        val head = ByteArray(10)
+        if (!readFull(head, 4)) return null
+        if (head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte()) {
+            if (!readFull(head, 6)) return null            // the rest of the 10-byte ID3 header (head[0..3] were the first four)
+            // head now holds bytes 4..9 of the header: version, flags, 4 size bytes
+            val size = ((head[2].toInt() and 0x7F) shl 21) or ((head[3].toInt() and 0x7F) shl 14) or ((head[4].toInt() and 0x7F) shl 7) or (head[5].toInt() and 0x7F)
+            pos += size.toLong() + (if ((head[1].toInt() and 0x10) != 0) 10 else 0)
+            if (!readFull(head, 4)) return null
+        }
+        if (head[0] != 'f'.code.toByte() || head[1] != 'L'.code.toByte() || head[2] != 'a'.code.toByte() || head[3] != 'C'.code.toByte()) return null
+        val b = ByteArray(38)                                // block header (4) + STREAMINFO start (34)
+        if (!readFull(b, 38)) return null
+        if ((b[0].toInt() and 0x7F) != 0) return null        // the first block must be STREAMINFO
+        val o = 4
+        val rate = ((b[o + 10].toInt() and 0xFF) shl 12) or ((b[o + 11].toInt() and 0xFF) shl 4) or ((b[o + 12].toInt() and 0xFF) shr 4)
+        val bits = ((((b[o + 12].toInt() and 0x01) shl 4) or ((b[o + 13].toInt() and 0xFF) shr 4)) + 1)
+        val total = ((b[o + 13].toLong() and 0x0FL) shl 32) or ((b[o + 14].toLong() and 0xFFL) shl 24) or
+                ((b[o + 15].toLong() and 0xFFL) shl 16) or ((b[o + 16].toLong() and 0xFFL) shl 8) or (b[o + 17].toLong() and 0xFFL)
+        if (rate <= 0) return null
+        return intArrayOf(rate, bits, if (total > Int.MAX_VALUE) Int.MAX_VALUE else total.toInt())
     }
 
     /** A small JPEG per album (same picture = same file), used by the app and the notification. Returns its path or "". */
@@ -974,8 +1046,8 @@ class MainActivity : FlutterActivity() {
         val code = error.errorCode
         // Also try the copy-to-phone recovery when the cloud app refuses access (ERROR_CODE_IO_NO_PERMISSION).
         val io = code == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
-            code == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
-            code == PlaybackException.ERROR_CODE_IO_NO_PERMISSION
+                code == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+                code == PlaybackException.ERROR_CODE_IO_NO_PERMISSION
         if (!io || uri.scheme != "content" || curAiff || recovering == key) return false
         if (OfflineStore.find(applicationContext, key) != null) return false
         val last = recoverFailed[key]
@@ -1031,15 +1103,15 @@ class MainActivity : FlutterActivity() {
     private fun updateStreamLow() {
         val u = curUri
         Warm.streamLow = u != null && isCloudUri(u) && eff(u) == u && player.playbackState != Player.STATE_ENDED &&
-            player.bufferedPosition - player.currentPosition < 8000L &&
-            !(player.duration > 0 && player.bufferedPosition >= player.duration - 500)
+                player.bufferedPosition - player.currentPosition < 8000L &&
+                !(player.duration > 0 && player.bufferedPosition >= player.duration - 500)
     }
 
     // ------------------------------------------------------------------ playback
-    private fun load(token: Int, uri: Uri, title: String, artist: String, album: String, art: String, aiff: Boolean) {
+    private fun load(token: Int, uri: Uri, title: String, artist: String, album: String, art: String, aiff: Boolean, driveId: String = "", driveToken: String = "") {
         tok = token
         android.util.Log.i("Athana", "play: $uri, permission kept=" + contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission })
-        lastLoad = arrayOf(token, uri, title, artist, album, art, aiff)
+        lastLoad = arrayOf(token, uri, title, artist, album, art, aiff, driveId, driveToken)
         val md = MediaMetadata.Builder().setTitle(title).setArtist(artist).setAlbumTitle(album)
         if (art.isNotEmpty()) {
             try {
@@ -1051,11 +1123,29 @@ class MainActivity : FlutterActivity() {
         OfflineStore.playingKey = OfflineStore.key(uri.toString())
         OfflineStore.find(applicationContext, uri.toString())?.setLastModified(System.currentTimeMillis())
         val item = MediaItem.Builder().setUri(eff(uri)).setMediaMetadata(md.build()).build()
+        // Drive streaming: with a file id and token from the Dart side, and no
+        // copy of the song on the phone, read it from Google's servers with
+        // byte ranges instead of through the content link (whose provider
+        // downloads the whole file first). AIFF streams too: its reader takes
+        // the same range source, so even a song whose file permission was
+        // lost plays — the API needs no Android permission grant.
+        val streamDrive = driveId.isNotEmpty() && driveToken.isNotEmpty() && eff(uri) == uri
+        if (streamDrive) android.util.Log.i("Athana", "drive stream: $title ($driveId)")
         if (aiff) {
             // Android cannot read AIFF, so it is presented to the player as WAV on the fly (no waiting, no copy).
+            val ds = if (streamDrive) AiffWavDataSource(applicationContext, driveToken, driveId) else AiffWavDataSource(applicationContext)
             val source = ProgressiveMediaSource.Factory(
-                DataSource.Factory { AiffWavDataSource(applicationContext) }, DefaultExtractorsFactory()
+                DataSource.Factory { ds }, DefaultExtractorsFactory()
             ).createMediaSource(item)
+            player.setMediaSource(source)
+        } else if (streamDrive) {
+            val streamItem = MediaItem.Builder()
+                .setUri("https://www.googleapis.com/drive/v3/files/$driveId?alt=media")
+                .setMediaMetadata(md.build())
+                .build()
+            val source = ProgressiveMediaSource.Factory(
+                DataSource.Factory { DriveStreamDataSource(driveToken, driveId) }, DefaultExtractorsFactory()
+            ).createMediaSource(streamItem)
             player.setMediaSource(source)
         } else {
             player.setMediaItem(item)
@@ -1228,51 +1318,57 @@ private object ContainerTags {
         val pfd = ctx.contentResolver.openFileDescriptor(uri, "r") ?: return null
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { ins ->
             val ch = ins.channel
-            val total = ch.size()
-            val head = readAt(ch, 0L, 12)
-            if (head.size < 12) return@use null
-            val form = String(head, 0, 4, Charsets.ISO_8859_1)
-            val le = form == "RIFF"
-            if (form != "FORM" && !le) return@use null
-            val out = FileTags()
-            var off = 12L
-            while (off + 8 <= total) {
-                val h = readAt(ch, off, 8)
-                if (h.size < 8) break
-                val id = String(h, 0, 4, Charsets.ISO_8859_1)
-                val size = u32(h, 4, le)
-                val body = off + 8
-                if (id == "COMM" && !le && size >= 18) {
-                    val d = readAt(ch, body, 18)
-                    if (d.size >= 18) {
-                        val frames = u32(d, 2, false)
-                        val exp = (((d[8].toInt() and 0xFF) shl 8) or (d[9].toInt() and 0xFF)) and 0x7FFF
-                        val rate = u32(d, 10, false).toDouble() * Math.pow(2.0, (exp - 16414).toDouble())
-                        if (rate > 0) out.durationMs = (frames / rate * 1000.0).toLong()
-                        if (rate > 0) out.rate = rate.toInt()
-                        out.bits = ((d[6].toInt() and 0xFF) shl 8) or (d[7].toInt() and 0xFF)
-                    }
-                } else if (id == "fmt " && le && size >= 16) {
-                    val d = readAt(ch, body, 16)
-                    if (d.size >= 16) {
-                        out.rate = u32(d, 4, true).toInt()
-                        out.bits = (d[14].toInt() and 0xFF) or ((d[15].toInt() and 0xFF) shl 8)
-                    }
-                } else if (id.equals("id3 ", ignoreCase = true)) {
-                    val tag = readAt(ch, body, minOf(size, 24_000_000L).toInt())
-                    parseId3(tag, out)
-                }
-                off = body + size + (size and 1L)
-            }
-            out
+            walk(ch.size()) { bb, p -> ch.read(bb, p) }
         }
     }
 
-    private fun readAt(ch: FileChannel, pos: Long, n: Int): ByteArray {
+    /** The same tag walk over a Drive file read by ranges (see DriveRangeReader). */
+    fun read(reader: DriveRangeReader): FileTags? = walk(reader.size()) { bb, p -> reader.read(bb, p) }
+
+    private fun walk(total: Long, rd: (ByteBuffer, Long) -> Int): FileTags? {
+        val head = readAt(rd, 0L, 12)
+        if (head.size < 12) return null
+        val form = String(head, 0, 4, Charsets.ISO_8859_1)
+        val le = form == "RIFF"
+        if (form != "FORM" && !le) return null
+        val out = FileTags()
+        var off = 12L
+        while (off + 8 <= total) {
+            val h = readAt(rd, off, 8)
+            if (h.size < 8) break
+            val id = String(h, 0, 4, Charsets.ISO_8859_1)
+            val size = u32(h, 4, le)
+            val body = off + 8
+            if (id == "COMM" && !le && size >= 18) {
+                val d = readAt(rd, body, 18)
+                if (d.size >= 18) {
+                    val frames = u32(d, 2, false)
+                    val exp = (((d[8].toInt() and 0xFF) shl 8) or (d[9].toInt() and 0xFF)) and 0x7FFF
+                    val rate = u32(d, 10, false).toDouble() * Math.pow(2.0, (exp - 16414).toDouble())
+                    if (rate > 0) out.durationMs = (frames / rate * 1000.0).toLong()
+                    if (rate > 0) out.rate = rate.toInt()
+                    out.bits = ((d[6].toInt() and 0xFF) shl 8) or (d[7].toInt() and 0xFF)
+                }
+            } else if (id == "fmt " && le && size >= 16) {
+                val d = readAt(rd, body, 16)
+                if (d.size >= 16) {
+                    out.rate = u32(d, 4, true).toInt()
+                    out.bits = (d[14].toInt() and 0xFF) or ((d[15].toInt() and 0xFF) shl 8)
+                }
+            } else if (id.equals("id3 ", ignoreCase = true) || id == "ID32") {
+                val tag = readAt(rd, body, minOf(size, 24_000_000L).toInt())
+                parseId3(tag, out)
+            }
+            off = body + size + (size and 1L)
+        }
+        return out
+    }
+
+    private fun readAt(rd: (ByteBuffer, Long) -> Int, pos: Long, n: Int): ByteArray {
         val bb = ByteBuffer.allocate(n)
         var p = pos
         while (bb.hasRemaining()) {
-            val r = ch.read(bb, p)
+            val r = rd(bb, p)
             if (r <= 0) break
             p += r
         }
@@ -1287,7 +1383,7 @@ private object ContainerTags {
 
     private fun syncsafe(b: ByteArray, o: Int): Int =
         ((b[o].toInt() and 0x7F) shl 21) or ((b[o + 1].toInt() and 0x7F) shl 14) or
-            ((b[o + 2].toInt() and 0x7F) shl 7) or (b[o + 3].toInt() and 0x7F)
+                ((b[o + 2].toInt() and 0x7F) shl 7) or (b[o + 3].toInt() and 0x7F)
 
     private fun text(b: ByteArray, d: Int, e: Int): String {
         if (e <= d + 1) return ""
@@ -1301,31 +1397,70 @@ private object ContainerTags {
             .split('\u0000').filter { it.isNotEmpty() }.joinToString(", ")
     }
 
-    private fun parseId3(b: ByteArray, out: FileTags) {
-        if (b.size < 10 || b[0].toInt() != 73 || b[1].toInt() != 68 || b[2].toInt() != 51) return
-        val ver = b[3].toInt()
-        val end = minOf(b.size.toLong(), 10L + syncsafe(b, 6)).toInt()
+    /** Removes the "unsynchronisation" bytes (FF 00 becomes FF) that some taggers add inside the tag body. */
+    private fun unsync(b: ByteArray, from: Int): ByteArray {
+        val o = ByteArray(b.size)
+        var n = 0
+        var i = 0
+        while (i < b.size) {
+            o[n++] = b[i]
+            if (i >= from && b[i] == 0xFF.toByte() && i + 1 < b.size && b[i + 1] == 0.toByte()) i++
+            i++
+        }
+        return o.copyOf(n)
+    }
+
+    /** Reads an ID3 tag: versions 2.2 (iTunes writes this into AIFF), 2.3 and 2.4. */
+    private fun parseId3(b0: ByteArray, out: FileTags) {
+        if (b0.size < 10 || b0[0].toInt() != 73 || b0[1].toInt() != 68 || b0[2].toInt() != 51) return
+        val ver = b0[3].toInt()
+        if (ver < 2 || ver > 4) return
+        val flags = b0[5].toInt() and 0xFF
+        if (ver == 2 && (flags and 0x40) != 0) return            // a compressed v2.2 tag: not supported
+        val b = if ((flags and 0x80) != 0) unsync(b0, 10) else b0
+        val end = minOf(b.size.toLong(), 10L + syncsafe(b0, 6)).toInt()
         var p = 10
-        while (p + 10 <= end) {
-            val id = String(b, p, 4, Charsets.ISO_8859_1)
+        if (ver >= 3 && (flags and 0x40) != 0 && b.size >= 14) {   // skip an extended header
+            p = if (ver == 4) 10 + syncsafe(b, 10) else 10 + 4 + u32(b, 10, false).toInt()
+        }
+        val v2 = ver == 2
+        val hdr = if (v2) 6 else 10
+        while (p >= 10 && p + hdr <= end) {
+            val id = String(b, p, if (v2) 3 else 4, Charsets.ISO_8859_1)
             if (!id.all { it in 'A'..'Z' || it in '0'..'9' }) break
-            val sz = if (ver == 4) syncsafe(b, p + 4) else u32(b, p + 4, false).toInt()
+            val sz = when {
+                v2 -> ((b[p + 3].toInt() and 0xFF) shl 16) or ((b[p + 4].toInt() and 0xFF) shl 8) or (b[p + 5].toInt() and 0xFF)
+                ver == 4 -> syncsafe(b, p + 4)
+                else -> u32(b, p + 4, false).toInt()
+            }
             if (sz < 0) break
-            val d = p + 10
+            val d = p + hdr
             val e = minOf(d.toLong() + sz, b.size.toLong()).toInt()
             when (id) {
-                "TIT2" -> if (out.title == null) out.title = text(b, d, e)
-                "TPE1" -> if (out.artist == null) out.artist = text(b, d, e)
-                "TPE2" -> if (out.albumArtist == null) out.albumArtist = text(b, d, e)
-                "TCON" -> if (out.genre == null) out.genre = text(b, d, e)
-                "TYER", "TDRC" -> if (out.year == null) out.year = text(b, d, e)
-                "TCOM" -> if (out.composer == null) out.composer = text(b, d, e)
-                "TALB" -> if (out.album == null) out.album = text(b, d, e)
+                "TIT2", "TT2" -> if (out.title == null) out.title = text(b, d, e)
+                "TPE1", "TP1" -> if (out.artist == null) out.artist = text(b, d, e)
+                "TPE2", "TP2" -> if (out.albumArtist == null) out.albumArtist = text(b, d, e)
+                "TCON", "TCO" -> if (out.genre == null) out.genre = text(b, d, e)
+                "TYER", "TDRC", "TYE" -> if (out.year == null) out.year = text(b, d, e)
+                "TCOM", "TCM" -> if (out.composer == null) out.composer = text(b, d, e)
+                "TALB", "TAL" -> if (out.album == null) out.album = text(b, d, e)
                 "APIC" -> if (out.picture == null && e > d + 4) {
                     val enc = b[d].toInt()
                     var q = d + 1
                     while (q < e && b[q].toInt() != 0) q++          // image type text
                     q += 2                                          // its end mark + the picture-type byte
+                    if (enc == 1 || enc == 2) {
+                        while (q + 1 < e && !(b[q].toInt() == 0 && b[q + 1].toInt() == 0)) q += 2
+                        q += 2
+                    } else {
+                        while (q < e && b[q].toInt() != 0) q++
+                        q++
+                    }
+                    if (q < e) out.picture = b.copyOfRange(q, e)
+                }
+                "PIC" -> if (out.picture == null && e > d + 6) {      // v2.2: encoding, a 3-letter image format, the picture-type byte, a description, the picture
+                    val enc = b[d].toInt()
+                    var q = d + 5
                     if (enc == 1 || enc == 2) {
                         while (q + 1 < e && !(b[q].toInt() == 0 && b[q + 1].toInt() == 0)) q += 2
                         q += 2
