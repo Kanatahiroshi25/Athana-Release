@@ -157,6 +157,14 @@ Lyrics are provided by [LRCLIB](https://lrclib.net), NetEase Cloud Music and QQ 
 
 Athana is free, has no ads and no tracking, and is made by one person. If it is useful to you, you can chip in on Saweria or Trakteer (links in the app, under Settings → About). It is never required and nothing is locked.
 
+<div align="center">
+
+| <a href="https://saweria.co/AthanaDevID"><img src="docs/qr-saweria.png" width="170"></a> | <a href="https://trakteer.id/athanadevid"><img src="docs/qr-trakteer.png" width="170"></a> |
+| :---: | :---: |
+| **Saweria** | **Trakteer** |
+
+</div>
+
 ## License
 
 Released under the [GNU General Public License v3.0](LICENSE). You may use, study, share and change it, and any version you share must stay under the same licence with its source available.
